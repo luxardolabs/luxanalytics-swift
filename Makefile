@@ -22,7 +22,7 @@ LUXIOS         ?= ../luxios
 #   CONTRACT_FACTS  none: a library has no API contract of its own, and its gate must not
 #              depend on a running server (owner decision, 2026-11-30). luxios 0.13.0 refuses
 #              `none` beside URLSession, so the contract stage stays red until the luxios
-#              escalation in LuxPM is ruled on.
+#              escalation (LUXANALYTI-181) is ruled on.
 #   CONTRACT_TESTS  none, beside CONTRACT_FACTS=none. ContractTests/ still runs on its own
 #              with `swift test` in that directory.
 APP_SRC   := Sources/LuxAnalytics:Tests/LuxAnalyticsTests:Tests/HostApp:ContractTests/Tests
