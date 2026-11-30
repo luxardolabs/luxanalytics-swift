@@ -19,11 +19,12 @@ LUXIOS         ?= ../luxios
 #   VIEW_DIRS  none: a library has no view layer (luxios 0.8.0 declared skip; §2's view
 #              check and §9 print a skip line). DESIGN_SYS is unset for the same reason.
 #   BUILD_CMD  xcodebuild for the iOS Simulator (the package is iOS-only)
-#   CONTRACT_FACTS  the SDK's request bodies vs the server's /openapi.json. The spec URL is
-#              the dev server's (a private host), so it isn't committed: `export OPENAPI_URL = …`
-#              in Makefile.local. Without it luxios fails the contract stage.
-#   CONTRACT_TESTS  the headless decode suite: ContractTests/ compiles the real
-#              AnalyticsEvent.swift through a symlink and runs with `swift test`.
+#   CONTRACT_FACTS  none: a library has no API contract of its own, and its gate must not
+#              depend on a running server (owner decision, 2026-11-30). luxios 0.13.0 refuses
+#              `none` beside URLSession, so the contract stage stays red until the luxios
+#              escalation in LuxPM is ruled on.
+#   CONTRACT_TESTS  none, beside CONTRACT_FACTS=none. ContractTests/ still runs on its own
+#              with `swift test` in that directory.
 APP_SRC   := Sources/LuxAnalytics:Tests/LuxAnalyticsTests:Tests/HostApp:ContractTests/Tests
 NET_LAYER := NetworkTransport.swift
 
@@ -43,8 +44,8 @@ ios-check: luxios-pin docs-check ## The gate: docs-check, then luxios $(LUXIOS_V
 	 NET_LAYER="$(NET_LAYER)" \
 	 VIEW_DIRS="none" \
 	 BUILD_CMD="bash scripts/build.sh build" \
-	 CONTRACT_FACTS="scripts/contract_facts.py" \
-	 CONTRACT_TESTS="ContractTests" \
+	 CONTRACT_FACTS="none" \
+	 CONTRACT_TESTS="none" \
 	 bash "$(LUXIOS)/scripts/ios-check.sh"
 
 host-check: ## Checks that need a real app on the Simulator: Keychain, relaunch, reinstall, lifecycle
