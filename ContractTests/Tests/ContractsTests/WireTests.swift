@@ -26,7 +26,8 @@ private let factKeys: [String: Set<String>] = {
         .deletingLastPathComponent().deletingLastPathComponent()
         .deletingLastPathComponent().deletingLastPathComponent()
         .appendingPathComponent("scripts/contract_facts.py")
-    let dump = "import json, runpy, sys\n"
+    let dump =
+        "import json, runpy, sys\n"
         + "facts = runpy.run_path(sys.argv[1])\n"
         + "print(json.dumps({name: sorted(fields) for name, fields in facts['EXPECTED'].items()}))"
     let process = Process()
