@@ -14,7 +14,7 @@ LUXIOS         ?= ../luxios
 
 # The facts handed to the gate (no `#` comments inside the recipe: a `#` line ends make's
 # logical line and silently unsets every fact above it):
-#   APP_SRC    the library target, its tests, and the host-check app
+#   APP_SRC    the library target, its tests, the host-check app and the decode suite
 #   NET_LAYER  the one file allowed to touch URLSession
 #   VIEW_DIRS  none: a library has no view layer (luxios 0.8.0 declared skip; §2's view
 #              check and §9 print a skip line). DESIGN_SYS is unset for the same reason.
@@ -24,7 +24,7 @@ LUXIOS         ?= ../luxios
 #              in Makefile.local. Without it luxios fails the contract stage.
 #   CONTRACT_TESTS  the headless decode suite: ContractTests/ compiles the real
 #              AnalyticsEvent.swift through a symlink and runs with `swift test`.
-APP_SRC   := Sources/LuxAnalytics:Tests/LuxAnalyticsTests:Tests/HostApp
+APP_SRC   := Sources/LuxAnalytics:Tests/LuxAnalyticsTests:Tests/HostApp:ContractTests/Tests
 NET_LAYER := NetworkTransport.swift
 
 .PHONY: help ios-check ios-format test integration host-check docs-check luxios-pin

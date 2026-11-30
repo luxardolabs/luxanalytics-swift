@@ -3,9 +3,13 @@ import Testing
 
 @testable import LuxAnalytics
 
-/// The bytes the SDK really sends, through `encodePayload`, hold exactly the keys its wire
-/// models declare. ContractTests holds those keys to scripts/contract_facts.py; this holds the
-/// call site to them, so a field the call site fills but a model test leaves nil still shows.
+/// The request body for queued events, as the send path builds it.
+func wireBody(_ events: [QueuedEvent]) throws -> Data {
+    try Wire.body(for: events.map(\.event))
+}
+
+/// The body built inside the SDK module holds exactly the keys its wire models declare.
+/// ContractTests holds those keys, and the bytes, to scripts/contract_facts.py on the host.
 @Suite
 struct WireBodyTests {
     private func keys(of data: Data) throws -> Set<String> {
@@ -17,7 +21,7 @@ struct WireBodyTests {
         let event = QueuedEvent(
             event: AnalyticsEvent(
                 name: "a", timestamp: "2026-11-30T12:00:00Z", userId: "u", sessionId: "s", metadata: ["k": "v"]))
-        let data = try LuxAnalytics.encodePayload([event])
+        let data = try wireBody([event])
         #expect(try keys(of: data) == Set(AnalyticsEvent.CodingKeys.allCases.map(\.stringValue)))
     }
 
@@ -27,7 +31,7 @@ struct WireBodyTests {
                 event: AnalyticsEvent(
                     name: $0, timestamp: "2026-11-30T12:00:00Z", userId: nil, sessionId: "s", metadata: [:]))
         }
-        let data = try LuxAnalytics.encodePayload(events)
+        let data = try wireBody(events)
         #expect(try keys(of: data) == Set(BatchPayload.CodingKeys.allCases.map(\.stringValue)))
     }
 }

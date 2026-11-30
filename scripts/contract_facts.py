@@ -33,7 +33,7 @@ EXPECTED = {
         "session_id": ("String", True),
         "metadata": ("[String: String]", False),
     },
-    # BatchPayload (Sources/LuxAnalytics/AnalyticsEvent.swift): a batch of two or more events.
+    # BatchPayload (Sources/LuxAnalytics/Wire.swift): a batch of two or more events.
     "BatchEventRequest": {
         "events": ("[AnalyticsEvent]", False),
     },

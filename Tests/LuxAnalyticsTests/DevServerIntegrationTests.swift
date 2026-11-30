@@ -44,7 +44,7 @@ struct DevServerRejectionTests {
         let base = try #require(DevServer.baseURL)
         let config = try LuxAnalyticsConfiguration(dsn: DevServer.unknownDSN(base))
         let response = try await NetworkTransport.send(
-            LuxAnalytics.encodePayload([DevServer.event("rejected")]), deflated: false, config: config)
+            wireBody([DevServer.event("rejected")]), deflated: false, config: config)
         #expect([401, 403, 404].contains(response.statusCode), "got \(response.statusCode)")
         #expect(LuxAnalytics.outcome(forStatus: response.statusCode) == .drop)
     }
@@ -58,13 +58,13 @@ struct DevServerIngestTests {
 
     @Test func aSingleEventIsAccepted() async throws {
         let response = try await NetworkTransport.send(
-            LuxAnalytics.encodePayload([DevServer.event("single")]), deflated: false, config: config)
+            wireBody([DevServer.event("single")]), deflated: false, config: config)
         #expect(LuxAnalytics.outcome(forStatus: response.statusCode) == .sent, "got \(response.statusCode)")
         #expect(try DevServer.json(response.body)["events_received"] as? Int == 1)
     }
 
     @Test func aCompressedBatchIsAccepted() async throws {
-        let json = try LuxAnalytics.encodePayload((1...5).map { DevServer.event("batch-\($0)") })
+        let json = try wireBody((1...5).map { DevServer.event("batch-\($0)") })
         let body = try #require(json.zlibCompressed())
         let response = try await NetworkTransport.send(body, deflated: true, config: config)
         #expect(LuxAnalytics.outcome(forStatus: response.statusCode) == .sent, "got \(response.statusCode)")
@@ -72,7 +72,7 @@ struct DevServerIngestTests {
     }
 
     @Test func resendingAnEventIdIsAcknowledgedAsADuplicate() async throws {
-        let payload = try LuxAnalytics.encodePayload([DevServer.event("idempotent")])
+        let payload = try wireBody([DevServer.event("idempotent")])
         let first = try await NetworkTransport.send(payload, deflated: false, config: config)
         let second = try await NetworkTransport.send(payload, deflated: false, config: config)
         #expect(LuxAnalytics.outcome(forStatus: first.statusCode) == .sent)
@@ -82,7 +82,7 @@ struct DevServerIngestTests {
     }
 
     @Test func anEmptyEventNameIsRejectedAndDropped() async throws {
-        let payload = try LuxAnalytics.encodePayload([DevServer.event("")])
+        let payload = try wireBody([DevServer.event("")])
         let response = try await NetworkTransport.send(payload, deflated: false, config: config)
         #expect(response.statusCode == 422, "got \(response.statusCode)")
         #expect(LuxAnalytics.outcome(forStatus: response.statusCode) == .drop)

@@ -281,7 +281,7 @@ extension LuxAnalytics {
         _ events: [QueuedEvent],
         config: LuxAnalyticsConfiguration
     ) async throws -> (payload: Data, deflated: Bool) {
-        let json = try Self.encodePayload(events)
+        let json = try Wire.body(for: events.map(\.event))
         guard config.compressionEnabled && json.count >= config.compressionThreshold else {
             await LuxAnalyticsDiagnostics.shared.recordPayloadSize(json.count, compressedSize: nil)
             return (json, false)
@@ -383,14 +383,6 @@ extension LuxAnalytics {
         }
         await LuxAnalyticsDiagnostics.shared.recordEventsFailed(count: events.count, error: cause)
         await LuxAnalyticsDiagnostics.shared.recordBatchFailed()
-    }
-
-    /// The request body: one event bare, several wrapped as `{"events": [...]}`.
-    static func encodePayload(_ events: [QueuedEvent]) throws -> Data {
-        if events.count == 1 {
-            return try JSONCoders.wireEncoder.encode(events[0].event)
-        }
-        return try JSONCoders.wireEncoder.encode(BatchPayload(events: events.map(\.event)))
     }
 
     private static func deflate(_ json: Data) throws -> Data {

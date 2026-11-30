@@ -11,14 +11,6 @@ enum JSONCoders {
     /// Decoder for the persisted queue, in the same date format as `encoder`.
     static let decoder = JSONDecoder()
 
-    /// Encoder for request bodies sent to the server. Sorted keys keep the bytes
-    /// stable for the same event.
-    static let wireEncoder: JSONEncoder = {
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = .sortedKeys
-        return encoder
-    }()
-
     /// Pretty-printed encoder for diagnostics exports.
     static let prettyEncoder: JSONEncoder = {
         let encoder = JSONEncoder()

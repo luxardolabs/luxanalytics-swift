@@ -15,7 +15,7 @@ struct WirePayloadTests {
     }
 
     @Test func singleEventIsSentBare() throws {
-        let data = try LuxAnalytics.encodePayload([queued("screen_view")])
+        let data = try wireBody([queued("screen_view")])
         let object = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
         #expect(object["name"] as? String == "screen_view")
         #expect(object["user_id"] as? String == "u1")
@@ -24,14 +24,14 @@ struct WirePayloadTests {
     }
 
     @Test func severalEventsAreWrappedInEvents() throws {
-        let data = try LuxAnalytics.encodePayload([queued("a"), queued("b")])
+        let data = try wireBody([queued("a"), queued("b")])
         let object = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
         let events = try #require(object["events"] as? [[String: Any]])
         #expect(events.map { $0["name"] as? String } == ["a", "b"])
     }
 
     @Test func keysAreSorted() throws {
-        let data = try LuxAnalytics.encodePayload([queued("a")])
+        let data = try wireBody([queued("a")])
         let json = try #require(String(data: data, encoding: .utf8))
         let keys = ["\"id\"", "\"metadata\"", "\"name\"", "\"timestamp\"", "\"user_id\""]
         let offsets = keys.compactMap { json.range(of: $0)?.lowerBound }
@@ -43,7 +43,7 @@ struct WirePayloadTests {
     // same id it was first sent with, or the server can't drop the duplicate.
     @Test func idIsSentOnTheWire() throws {
         let event = queued("a")
-        let data = try LuxAnalytics.encodePayload([event])
+        let data = try wireBody([event])
         let object = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
         #expect(object["id"] as? String == event.event.id)
     }
@@ -53,7 +53,7 @@ struct WirePayloadTests {
         let original = event.event.id
         event.recordFailedAttempt()
         event.recordFailedAttempt()
-        let data = try LuxAnalytics.encodePayload([event, queued("b")])
+        let data = try wireBody([event, queued("b")])
         let object = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
         let events = try #require(object["events"] as? [[String: Any]])
         #expect(events.first?["id"] as? String == original)

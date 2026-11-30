@@ -69,19 +69,3 @@ public struct AnalyticsEvent: Codable, Sendable {
         try container.encode(metadata, forKey: .metadata)
     }
 }
-
-/// The batch wire shape, `{"events": [...]}` (the server's BatchEventRequest). A single
-/// event is sent bare. Its keys and `encode(to:)` are written out for the same reason as
-/// AnalyticsEvent's.
-struct BatchPayload: Encodable {
-    let events: [AnalyticsEvent]
-
-    enum CodingKeys: String, CodingKey, CaseIterable {
-        case events
-    }
-
-    func encode(to encoder: Encoder) throws {
-        var container = encoder.container(keyedBy: CodingKeys.self)
-        try container.encode(events, forKey: .events)
-    }
-}
