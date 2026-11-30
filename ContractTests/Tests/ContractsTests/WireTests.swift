@@ -18,10 +18,51 @@ private func object(_ data: Data) throws -> [String: Any] {
     try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
 }
 
-private let eventCreateKeys: Set<String> = ["id", "name", "timestamp", "user_id", "session_id", "metadata"]
+/// The wire keys of each component, read from scripts/contract_facts.py: the one home of the
+/// wire shape, which the gate's contract stage holds to the server's spec. A hand-written copy
+/// here could be edited in step with the Swift, or left behind when the facts change.
+private let factKeys: [String: Set<String>] = {
+    let facts = URL(fileURLWithPath: #filePath)
+        .deletingLastPathComponent().deletingLastPathComponent()
+        .deletingLastPathComponent().deletingLastPathComponent()
+        .appendingPathComponent("scripts/contract_facts.py")
+    let dump = "import json, runpy, sys\n"
+        + "facts = runpy.run_path(sys.argv[1])\n"
+        + "print(json.dumps({name: sorted(fields) for name, fields in facts['EXPECTED'].items()}))"
+    let process = Process()
+    process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
+    process.arguments = ["python3", "-I", "-c", dump, facts.path]
+    let out = Pipe()
+    process.standardOutput = out
+    do {
+        try process.run()
+    } catch {
+        return [:]
+    }
+    let data = out.fileHandleForReading.readDataToEndOfFile()
+    process.waitUntilExit()
+    guard process.terminationStatus == 0,
+        let parsed = try? JSONDecoder().decode([String: [String]].self, from: data)
+    else { return [:] }
+    return parsed.mapValues(Set.init)
+}()
+
+private var eventCreateKeys: Set<String> { factKeys["EventCreate"] ?? [] }
+private var batchKeys: Set<String> { factKeys["BatchEventRequest"] ?? [] }
 
 @Suite("Wire models: EventCreate and BatchEventRequest")
 struct WireTests {
+    @Test("The contract facts can be read")
+    func factsAreRead() {
+        #expect(!eventCreateKeys.isEmpty, "scripts/contract_facts.py gave no EventCreate keys")
+        #expect(!batchKeys.isEmpty, "scripts/contract_facts.py gave no BatchEventRequest keys")
+    }
+
+    @Test("BatchPayload can encode exactly the BatchEventRequest keys")
+    func batchCodingKeysAreBatchEventRequest() {
+        #expect(Set(BatchPayload.CodingKeys.allCases.map(\.stringValue)) == batchKeys)
+    }
+
     @Test("AnalyticsEvent can encode exactly the EventCreate keys, whatever its values")
     func codingKeysAreEventCreate() {
         // An encoded event shows only the keys its values carry: a new optional field left
@@ -102,7 +143,7 @@ struct WireTests {
             AnalyticsEvent(name: $0, timestamp: "2026-11-30T12:00:00Z", userId: nil, sessionId: "s", metadata: [:])
         }
         let json = try object(try wireEncoder().encode(BatchPayload(events: events)))
-        #expect(Set(json.keys) == ["events"])
+        #expect(Set(json.keys) == batchKeys)
         let items = try #require(json["events"] as? [[String: Any]])
         #expect(items.count == 2)
         #expect(items.map { $0["name"] as? String } == ["a", "b"])

@@ -55,10 +55,33 @@ public struct AnalyticsEvent: Codable, Sendable {
         case userId = "user_id"
         case sessionId = "session_id"
     }
+
+    /// Written out, not synthesised, so this file is the one witness: a second `encode(to:)`
+    /// in any other file of the module fails to compile, and ContractTests, which compiles
+    /// this file alone, sees every byte the SDK sends. Nil ids are left out.
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(id, forKey: .id)
+        try container.encode(name, forKey: .name)
+        try container.encode(timestamp, forKey: .timestamp)
+        try container.encodeIfPresent(userId, forKey: .userId)
+        try container.encodeIfPresent(sessionId, forKey: .sessionId)
+        try container.encode(metadata, forKey: .metadata)
+    }
 }
 
 /// The batch wire shape, `{"events": [...]}` (the server's BatchEventRequest). A single
-/// event is sent bare.
+/// event is sent bare. Its keys and `encode(to:)` are written out for the same reason as
+/// AnalyticsEvent's.
 struct BatchPayload: Encodable {
     let events: [AnalyticsEvent]
+
+    enum CodingKeys: String, CodingKey, CaseIterable {
+        case events
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(events, forKey: .events)
+    }
 }
