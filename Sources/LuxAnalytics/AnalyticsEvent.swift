@@ -50,7 +50,7 @@ public struct AnalyticsEvent: Codable, Sendable {
         return nil
     }
 
-    enum CodingKeys: String, CodingKey {
+    enum CodingKeys: String, CodingKey, CaseIterable {
         case id, name, timestamp, metadata
         case userId = "user_id"
         case sessionId = "session_id"

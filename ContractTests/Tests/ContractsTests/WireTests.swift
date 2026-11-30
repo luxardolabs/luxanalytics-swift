@@ -22,6 +22,14 @@ private let eventCreateKeys: Set<String> = ["id", "name", "timestamp", "user_id"
 
 @Suite("Wire models: EventCreate and BatchEventRequest")
 struct WireTests {
+    @Test("AnalyticsEvent can encode exactly the EventCreate keys, whatever its values")
+    func codingKeysAreEventCreate() {
+        // An encoded event shows only the keys its values carry: a new optional field left
+        // nil in these tests would never appear. The key set itself catches it.
+        let keys = Set(AnalyticsEvent.CodingKeys.allCases.map(\.stringValue))
+        #expect(keys == eventCreateKeys)
+    }
+
     @Test("An event with both ids encodes exactly the EventCreate keys")
     func eventEncodesEveryKey() throws {
         let event = AnalyticsEvent(
