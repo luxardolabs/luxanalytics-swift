@@ -6,6 +6,10 @@
           {
             "type": "command",
             "command": "\"$CLAUDE_PROJECT_DIR/.claude/hooks/hooks-heartbeat.py\""
+          },
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR/.claude/hooks/fleet-start-gate.py\""
           }
         ]
       },
@@ -61,6 +65,18 @@
           {
             "type": "command",
             "command": "\"$CLAUDE_PROJECT_DIR/.claude/hooks/no-github-issues.py\""
+          },
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR/.claude/hooks/targeted-guard-run.py\""
+          },
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR/.claude/hooks/release-actions-collected.py\""
+          },
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR/.claude/hooks/no-unbounded-waiter.py\""
           }
         ]
       },
@@ -70,6 +86,82 @@
           {
             "type": "command",
             "command": "\"$CLAUDE_PROJECT_DIR/.claude/hooks/luxpm-search-before-create.py\""
+          }
+        ]
+      },
+      {
+        "matcher": "mcp__luxpm__luxpm_update_issue|mcp__luxpm__luxpm_create_issue|mcp__luxpm__luxpm_log_activity|mcp__luxpm__luxpm_create_release|mcp__luxpm__luxpm_update_release",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR/.claude/hooks/luxpm-close-tracks-deferrals.py\""
+          }
+        ]
+      },
+      {
+        "matcher": "mcp__luxpm__luxpm_create_issue|mcp__luxpm__luxpm_update_issue",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR/.claude/hooks/escalation-remedy-tried.py\""
+          }
+        ]
+      },
+      {
+        "matcher": "mcp__luxpm__luxpm_create_issue|mcp__luxpm__luxpm_update_issue|mcp__luxpm__luxpm_chat|mcp__luxpm__luxpm_code_to_issues|mcp__luxpm__luxpm_update_checklist",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR/.claude/hooks/no-new-follow-ups.py\""
+          }
+        ]
+      },
+      {
+        "matcher": "mcp__luxpm__luxpm_update_issue|mcp__luxpm__luxpm_create_issue|mcp__luxpm__luxpm_chat|mcp__luxpm__luxpm_delete_issue|mcp__luxpm__luxpm_delete_page|mcp__luxpm__luxpm_create_page|mcp__luxpm__luxpm_update_page|mcp__luxpm__luxpm_patch_page|mcp__luxpm__luxpm_generate_page|mcp__luxpm__luxpm_store_memory|mcp__luxpm__luxpm_update_memory|mcp__luxpm__luxpm_upsert_adr|mcp__luxpm__luxpm_update_project",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR/.claude/hooks/no-self-park.py\""
+          }
+        ]
+      },
+      {
+        "matcher": "mcp__luxpm__luxpm_update_issue|mcp__luxpm__luxpm_create_issue",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR/.claude/hooks/release-action-close.py\""
+          }
+        ]
+      },
+      {
+        "matcher": "AskUserQuestion",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR/.claude/hooks/delete-proposal-evidence.py\""
+          }
+        ]
+      },
+      {
+        "matcher": "Edit|Write|MultiEdit|NotebookEdit|Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR/.claude/hooks/edit-history.py\""
+          },
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR/.claude/hooks/shared-machine.py\""
+          }
+        ]
+      },
+      {
+        "matcher": "Edit|Write|MultiEdit|Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR/.claude/hooks/release-docs-read-guides.py\""
           }
         ]
       }
@@ -105,6 +197,32 @@
             "command": "\"$CLAUDE_PROJECT_DIR/.claude/hooks/luxpm-clear-ledger.py\""
           }
         ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR/.claude/hooks/context-watch.py\""
+          }
+        ]
+      },
+      {
+        "matcher": "EnterWorktree",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR/.claude/hooks/worktree.py\""
+          }
+        ]
+      },
+      {
+        "matcher": "Read|Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR/.claude/hooks/release-docs-read-guides.py\""
+          }
+        ]
       }
     ],
     "Stop": [
@@ -117,9 +235,74 @@
           {
             "type": "command",
             "command": "\"$CLAUDE_PROJECT_DIR/.claude/hooks/unpushed-stop-guard.py\""
+          },
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR/.claude/hooks/background-shells.py\""
+          },
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR/.claude/hooks/delete-proposal-evidence.py\""
+          }
+        ]
+      }
+    ],
+    "SessionStart": [
+      {
+        "matcher": "compact",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR/.claude/hooks/fleet-start-after-compact.py\""
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR/.claude/hooks/fleet-start-after-compact.py\""
+          },
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR/.claude/hooks/fleet-start-gate.py\""
+          }
+        ]
+      }
+    ],
+    "WorktreeCreate": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR/.claude/hooks/worktree.py\""
+          }
+        ]
+      }
+    ],
+    "WorktreeRemove": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR/.claude/hooks/worktree.py\""
           }
         ]
       }
     ]
+  },
+  "attribution": {
+    "commit": "",
+    "pr": ""
+  },
+  "includeCoAuthoredBy": false,
+  "worktree": {
+    "baseRef": "head"
+  },
+  "statusLine": {
+    "type": "command",
+    "command": "python3 \"${CLAUDE_PROJECT_DIR:-.}/.claude/hooks/statusline.py\""
   }
 }

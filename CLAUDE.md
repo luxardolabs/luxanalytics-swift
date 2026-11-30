@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-<!-- luxios:claude-pointer asset v1 - DO NOT edit this block; it is how luxios's wiring check knows your copy is current. Re-install with `bash $LUXIOS/scripts/install.sh`. -->
+<!-- luxios:claude-pointer asset v3 - DO NOT edit this block; it is how luxios's wiring check knows your copy is current. Re-install with `bash $LUXIOS/scripts/install.sh`. -->
 
 ## How to work here (fleet conduct — read the standard, not just this block)
 
@@ -25,9 +25,11 @@ This is an iOS repo under **luxios**, the fleet's iOS standard. It runs natively
 
 When you do ask: **one decision per message**, the evidence that makes it answerable, your recommendation stated as one, and a question answerable in one word. **A recommendation that ends in a menu is not a recommendation.**
 
-**Use the fleet skills; don't improvise the procedure.** `/fleet-start` to open a session. `/wrap-up` before you call anything done (tests you saw fail before the fix, every red in touched files, docs, gate, LuxPM closed out, all with evidence). `/adversarial` to have an independent agent attack a change touching auth, the Keychain, personal data, payments, the backend contract or a release. `/pin-bump` to upgrade luxios. `/escalate` when the standard is wrong. `/release` to cut a release.
+**Use the fleet skills; don't improvise the procedure.** `/fleet-start` to open a session. `/wrap-up` before you call anything done (tests you saw fail before the fix, every red in touched files, docs, gate, LuxPM closed out, all with evidence). `/adversarial` to have an independent agent attack a change touching auth, the Keychain, personal data, payments, the backend contract or a release. `/pin-bump` to upgrade luxios. `/escalate` when the standard is wrong. `/release` to cut a release. In an app nested in a luxarch-guarded repo, those two are `/pin-bump-ios` and `/release-ios`; `/pin-bump` and `/release` are the repo's.
 
 **You touched it, you own it.** Edit a file for any reason and it has a SwiftLint, swift-format, arch-check or Swift concurrency red: fix every one in that file, not just yours. Never spend time proving a red predates you; fix it. Test what you changed first.
+
+**One owner per file class.** Swift is luxios's: `make ios-format` is its formatter. In an app nested in a luxarch-guarded repo, every Python and Markdown file, the app's own included, is the root's luxlint's: the root's `make format` is its one formatter, and its reds are the root gate's. Edit their content; never re-wrap one by hand or with another tool, and never exclude one from luxlint.
 
 **Align or escalate; never route around.** A red is fixed by changing the code, or escalated to the luxios maintainer as genuinely wrong. Never by a `swiftlint:disable` without its reason above it, a skipped test, a config carve-out or a local override. Verification is not authorization: proving something is unreferenced does not license deleting it.
 

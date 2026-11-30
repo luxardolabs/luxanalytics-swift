@@ -227,11 +227,6 @@ public final class LuxAnalytics: Sendable {
 // MARK: - Batch Sending
 
 extension LuxAnalytics {
-    /// The batch wire shape, `{"events": [...]}`. A single event is sent bare.
-    struct BatchPayload: Encodable {
-        let events: [AnalyticsEvent]
-    }
-
     private func sendBatch(_ events: [QueuedEvent]) async {
         guard let config = await LuxAnalyticsStorage.shared.getConfiguration() else { return }
 

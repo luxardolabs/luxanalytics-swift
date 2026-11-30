@@ -56,3 +56,9 @@ public struct AnalyticsEvent: Codable, Sendable {
         case sessionId = "session_id"
     }
 }
+
+/// The batch wire shape, `{"events": [...]}` (the server's BatchEventRequest). A single
+/// event is sent bare.
+struct BatchPayload: Encodable {
+    let events: [AnalyticsEvent]
+}

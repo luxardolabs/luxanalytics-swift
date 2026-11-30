@@ -7,7 +7,7 @@ VERSION := $(shell cat VERSION)
 # iOS conformance standard (luxios), the iOS sibling of luxarch/luxlint/luxaudit.
 # The pin is a committed fact, so it uses `:=` and can't be shadowed by a Makefile.local.
 # The checkout PATH is per-site topology and stays overridable with `?=`.
-LUXIOS_VERSION := 0.9.1
+LUXIOS_VERSION := 0.13.0
 # Public on GitHub: the fleet's private denylist applies to this repo (luxios 0.9.1).
 LUXIOS_VISIBILITY := public
 LUXIOS         ?= ../luxios
@@ -22,6 +22,8 @@ LUXIOS         ?= ../luxios
 #   CONTRACT_FACTS  the SDK's request bodies vs the server's /openapi.json. The spec URL is
 #              the dev server's (a private host), so it isn't committed: `export OPENAPI_URL = …`
 #              in Makefile.local. Without it luxios fails the contract stage.
+#   CONTRACT_TESTS  the headless decode suite: ContractTests/ compiles the real
+#              AnalyticsEvent.swift through a symlink and runs with `swift test`.
 APP_SRC   := Sources/LuxAnalytics:Tests/LuxAnalyticsTests:Tests/HostApp
 NET_LAYER := NetworkTransport.swift
 
@@ -42,6 +44,7 @@ ios-check: luxios-pin docs-check ## The gate: docs-check, then luxios $(LUXIOS_V
 	 VIEW_DIRS="none" \
 	 BUILD_CMD="bash scripts/build.sh build" \
 	 CONTRACT_FACTS="scripts/contract_facts.py" \
+	 CONTRACT_TESTS="ContractTests" \
 	 bash "$(LUXIOS)/scripts/ios-check.sh"
 
 host-check: ## Checks that need a real app on the Simulator: Keychain, relaunch, reinstall, lifecycle

@@ -10,7 +10,6 @@ actor NetworkMonitor {
 
     #if canImport(Network)
     private let monitor = NWPathMonitor()
-    private let queue = DispatchQueue(label: "com.luxardolabs.LuxAnalytics.networkmonitor")
     #endif
 
     private var _isConnected = true
@@ -33,13 +32,12 @@ actor NetworkMonitor {
     }
 
     #if canImport(Network)
-    private func startMonitoring() {
-        monitor.pathUpdateHandler = { [weak self] path in
-            Task {
-                await self?.updateStatus(path: path)
-            }
+    /// Iterating `NWPathMonitor` (an `AsyncSequence` from iOS 17) starts it and
+    /// delivers each path change, with no dispatch queue.
+    private func startMonitoring() async {
+        for await path in monitor {
+            updateStatus(path: path)
         }
-        monitor.start(queue: queue)
     }
 
     private func updateStatus(path: NWPath) {

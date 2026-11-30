@@ -108,3 +108,15 @@ Makefile.local
 
 # Python bytecode (the Claude hooks generate it when they run)
 __pycache__/
+
+# Claude Code hook session state (luxarch --emit hooks)
+.claude/.luxpm-search-terms.json
+.claude/.luxpm-path-searches.json
+.claude/.luxpm-hold-notices.json
+.claude/.release-guides-read.json
+.claude/.session-commits.json
+.claude/hooks/__pycache__/
+.claude/worktrees/
+.claude/.*.lock
+.claude/.*.tmp
+.claude/.*.unreadable-*

@@ -1,0 +1,1 @@
+../../../Sources/LuxAnalytics/AnalyticsEvent.swift

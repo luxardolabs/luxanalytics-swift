@@ -75,7 +75,7 @@ actor AnalyticsActor {
         let backgroundObserver = NotificationCenter.default.addObserver(
             forName: UIApplication.didEnterBackgroundNotification,
             object: nil,
-            queue: .main
+            queue: nil
         ) { [weak self] _ in
             Task { [weak self] in
                 await self?.handleAppBackground()
@@ -86,7 +86,7 @@ actor AnalyticsActor {
         let terminateObserver = NotificationCenter.default.addObserver(
             forName: UIApplication.willTerminateNotification,
             object: nil,
-            queue: .main
+            queue: nil
         ) { _ in
             Task {
                 await LuxAnalytics.flush()
@@ -98,7 +98,7 @@ actor AnalyticsActor {
         let memoryObserver = NotificationCenter.default.addObserver(
             forName: UIApplication.didReceiveMemoryWarningNotification,
             object: nil,
-            queue: .main
+            queue: nil
         ) { [weak self] _ in
             Task { [weak self] in
                 await self?.handleMemoryWarning()
