@@ -44,8 +44,8 @@ ios-check: luxios-pin docs-check ## The gate: docs-check, then luxios $(LUXIOS_V
 	 NET_LAYER="$(NET_LAYER)" \
 	 VIEW_DIRS="none" \
 	 BUILD_CMD="bash scripts/build.sh build" \
-	 CONTRACT_FACTS="none" \
-	 CONTRACT_TESTS="none" \
+	 CONTRACT_FACTS="scripts/contract_facts.py" \
+	 CONTRACT_TESTS="ContractTests" \
 	 bash "$(LUXIOS)/scripts/ios-check.sh"
 
 host-check: ## Checks that need a real app on the Simulator: Keychain, relaunch, reinstall, lifecycle
