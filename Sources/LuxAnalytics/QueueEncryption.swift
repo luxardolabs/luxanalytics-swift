@@ -2,6 +2,10 @@ import CryptoKit
 import Foundation
 import Synchronization
 
+#if canImport(UIKit)
+import UIKit
+#endif
+
 /// Handles encryption and decryption of the event queue
 enum QueueEncryption {
 
@@ -9,8 +13,10 @@ enum QueueEncryption {
     /// answers, not on every queue save/load (getOrCreateKey runs on every enqueue/flush).
     private struct KeyState {
         var key: SymmetricKey?
-        /// When the Keychain last failed to give the key; nil once it has given one.
+        /// When the Keychain last failed in a way that waits (waitsBeforeRetry); nil otherwise.
         var failedAt: ContinuousClock.Instant?
+        /// Whether the unlock observer is registered.
+        var watchingUnlock = false
         /// How many times the Keychain has been asked for the key. Read by tests.
         var attempts = 0
     }
@@ -19,6 +25,30 @@ enum QueueEncryption {
 
     /// After the Keychain fails to give the key, how long until it is asked again.
     static let retryInterval: Duration = .seconds(1)
+
+    /// Whether a failure with this status waits retryInterval before the Keychain is asked again:
+    /// a locked device (which unlocking ends at once, see watchForUnlock) or a missing
+    /// entitlement (which never ends). Any other failure is asked again on the next call, so a
+    /// save is never skipped that the Keychain could have answered.
+    static func waitsBeforeRetry(_ status: OSStatus) -> Bool {
+        status == errSecInteractionNotAllowed || status == errSecMissingEntitlement
+    }
+
+    /// End a wait as soon as the device unlocks, so the first save after unlock reaches the
+    /// disk. Registered once, the first time a failure waits; it lives as long as the process.
+    private static func watchForUnlock(_ state: inout KeyState) {
+        #if canImport(UIKit)
+        guard !state.watchingUnlock else { return }
+        state.watchingUnlock = true
+        _ = NotificationCenter.default.addObserver(
+            forName: UIApplication.protectedDataDidBecomeAvailableNotification,
+            object: nil,
+            queue: nil
+        ) { _ in
+            Self.state.withLock { $0.failedAt = nil }
+        }
+        #endif
+    }
 
     /// How many times the Keychain has been asked for the key in this process.
     static var keychainAttempts: Int {
@@ -36,8 +66,8 @@ enum QueueEncryption {
             if let existing = state.key {
                 return existing
             }
-            // While the Keychain can't give the key (before first unlock), every enqueue would
-            // ask it twice. Ask at most once per retryInterval; the queue stays in memory.
+            // While the device is locked or the entitlement is missing, every enqueue would ask
+            // the Keychain twice. Ask at most once per retryInterval; the queue stays in memory.
             if let failedAt = state.failedAt, ContinuousClock.now - failedAt < retryInterval {
                 return nil
             }
@@ -82,7 +112,12 @@ enum QueueEncryption {
             }
 
             // If we can't store the key, encryption is not available
-            state.failedAt = .now
+            if waitsBeforeRetry(status) || waitsBeforeRetry(addStatus) {
+                state.failedAt = .now
+                watchForUnlock(&state)
+            } else {
+                state.failedAt = nil
+            }
             return nil
         }
     }
