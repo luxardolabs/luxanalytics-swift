@@ -27,19 +27,31 @@ enum QueueEncryption {
         /// Delete the stored key.
         var deleteKey: @Sendable () -> Void
 
-        static let system = KeychainCalls(
-            copyKey: {
-                var result: AnyObject?
-                let status = SecItemCopyMatching(readQuery() as CFDictionary, &result)
-                return (status, result as? Data)
-            },
-            addKey: { keyData in
-                SecItemAdd(addQuery(keyData) as CFDictionary, nil)
-            },
-            deleteKey: {
-                _ = SecItemDelete(itemQuery() as CFDictionary)
-            }
-        )
+        static let system = live()
+
+        /// The Keychain calls made with these Security functions, the real ones by default.
+        /// Tests pass recording ones, to hold the exact query each call sends: no test bundle
+        /// can reach the real Keychain.
+        static func live(
+            copyMatching: @escaping @Sendable (CFDictionary, UnsafeMutablePointer<CFTypeRef?>?) -> OSStatus =
+                SecItemCopyMatching,
+            add: @escaping @Sendable (CFDictionary, UnsafeMutablePointer<CFTypeRef?>?) -> OSStatus = SecItemAdd,
+            delete: @escaping @Sendable (CFDictionary) -> OSStatus = SecItemDelete
+        ) -> KeychainCalls {
+            KeychainCalls(
+                copyKey: {
+                    var result: CFTypeRef?
+                    let status = copyMatching(readQuery() as CFDictionary, &result)
+                    return (status, result as? Data)
+                },
+                addKey: { keyData in
+                    add(addQuery(keyData) as CFDictionary, nil)
+                },
+                deleteKey: {
+                    _ = delete(itemQuery() as CFDictionary)
+                }
+            )
+        }
 
         /// The one Keychain item that holds the key.
         static func itemQuery() -> [String: Any] {

@@ -72,6 +72,49 @@ extension GlobalStateTests {
             #expect(QueueEncryption.decrypt(blob) == nil)
         }
 
+        /// What a relaunch sees: the same Keychain, nothing cached. The key stored on the first
+        /// launch must be the key the queue was encrypted with, or the saved queue is lost.
+        @Test func aQueueSavedBeforeARelaunchIsReadableAfterIt() throws {
+            let keychain = QueueEncryption.KeychainCalls.inMemory()
+            QueueEncryption.useKeychain(keychain)
+            let plain = Data("before relaunch".utf8)
+            let sealed = try #require(QueueEncryption.encrypt(plain))
+            QueueEncryption.useKeychain(keychain)  // relaunch: same stored item, empty cache
+            #expect(QueueEncryption.decrypt(sealed) == plain)
+        }
+
+        /// The production calls send exactly the item's queries to the Security functions and
+        /// hand back what they answer. The functions are recording stand-ins: no test bundle can
+        /// reach the real Keychain.
+        @Test func theSystemCallsSendTheQueriesAndPassBackTheAnswers() {
+            let sent = CallLog()
+            let stored = Data(repeating: 4, count: 32)
+            let calls = QueueEncryption.KeychainCalls.live(
+                copyMatching: { query, result in
+                    let isRead = (query as NSDictionary).isEqual(to: QueueEncryption.KeychainCalls.readQuery())
+                    sent.add(isRead ? "copy:read" : "copy:other")
+                    result?.pointee = stored as CFData
+                    return errSecSuccess
+                },
+                add: { attributes, _ in
+                    let isAdd = (attributes as NSDictionary).isEqual(to: QueueEncryption.KeychainCalls.addQuery(stored))
+                    sent.add(isAdd ? "add:add" : "add:other")
+                    return errSecDuplicateItem
+                },
+                delete: { query in
+                    let isItem = (query as NSDictionary).isEqual(to: QueueEncryption.KeychainCalls.itemQuery())
+                    sent.add(isItem ? "delete:item" : "delete:other")
+                    return errSecSuccess
+                }
+            )
+            let (status, data) = calls.copyKey()
+            #expect(status == errSecSuccess)
+            #expect(data == stored)
+            #expect(calls.addKey(stored) == errSecDuplicateItem)
+            calls.deleteKey()
+            #expect(sent.value == ["copy:read", "add:add", "delete:item"])
+        }
+
         /// The production calls read and write one item: this service and account, readable
         /// after first unlock and never leaving the device. No test bundle can reach the real
         /// Keychain, so the queries themselves are what is held.
