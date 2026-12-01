@@ -23,10 +23,13 @@ extension GlobalStateTests {
             deleteKey: {}
         )
 
-        /// A UserDefaults domain of its own, as a launch finds it. Each use opens a new instance:
-        /// one handed to a queue (an actor) can't be used here as well.
-        private func freshSuite() -> String {
-            "LuxAnalyticsTests.queuePersistence.\(UUID().uuidString)"
+        /// One UserDefaults domain for these tests, emptied before and after each, as a launch
+        /// finds it. A name per test would leave an empty plist on the Simulator every run.
+        /// Each use opens a new instance: one handed to a queue (an actor) can't be used here too.
+        private func freshSuite() throws -> String {
+            let suite = "LuxAnalyticsTests.queuePersistence"
+            try defaults(suite).removePersistentDomain(forName: suite)
+            return suite
         }
 
         private func defaults(_ suite: String) throws -> UserDefaults {
@@ -38,9 +41,8 @@ extension GlobalStateTests {
             UserDefaults.standard.removeObject(forKey: Self.queueKey)
             QueueEncryption.useKeychain(Self.locked)
             await LuxAnalyticsQueue.shared.enqueue(event("secret-event-name"))
-            let blob = UserDefaults.standard.data(forKey: Self.queueKey)
-            let plain = blob.map { String(decoding: $0, as: UTF8.self) } ?? ""
-            #expect(!plain.contains("secret-event-name"), "queue saved in plaintext: \(blob?.count ?? 0) bytes")
+            let blob = UserDefaults.standard.data(forKey: Self.queueKey) ?? Data()
+            #expect(!blob.contains(Data("secret-event-name".utf8)), "queue saved in plaintext: \(blob.count) bytes")
         }
 
         /// With a key, the saved queue exists and is sealed.
@@ -48,13 +50,13 @@ extension GlobalStateTests {
             UserDefaults.standard.removeObject(forKey: Self.queueKey)
             await LuxAnalyticsQueue.shared.enqueue(event("secret-event-name"))
             let blob = try #require(UserDefaults.standard.data(forKey: Self.queueKey))
-            #expect(!String(decoding: blob, as: UTF8.self).contains("secret-event-name"))
+            #expect(!blob.contains(Data("secret-event-name".utf8)))
             #expect(QueueEncryption.decrypt(blob) != nil)
         }
 
         /// A queue saved by an earlier launch loads with that launch's key.
         @Test func aSavedQueueLoadsWithItsKey() async throws {
-            let suite = freshSuite()
+            let suite = try freshSuite()
             defer { try? defaults(suite).removePersistentDomain(forName: suite) }
             let keychain = QueueEncryption.KeychainCalls.inMemory()
             QueueEncryption.useKeychain(keychain)
@@ -71,7 +73,7 @@ extension GlobalStateTests {
         /// is not deleted at load: loading leaves the saved bytes exactly as they were.
         @Test(arguments: ["locked", "other key"])
         func anUnreadableSavedQueueIsLeftOnDiskAtLoad(_ why: String) async throws {
-            let suite = freshSuite()
+            let suite = try freshSuite()
             defer { try? defaults(suite).removePersistentDomain(forName: suite) }
             QueueEncryption.useKeychain(.inMemory())
             let earlier = LuxAnalyticsQueue(userDefaults: try defaults(suite))
