@@ -23,6 +23,9 @@ actor AnalyticsActor {
     private var currentSessionId: String?
     private var flushTask: Task<Void, Never>?
     private var notificationObservers: [ObserverToken] = []
+    /// Set by `cleanup()`. Observer registration runs in a Task, so it can finish after a
+    /// cleanup; a stopped actor removes such a late observer instead of keeping it.
+    private var stopped = false
 
     init(configuration: LuxAnalyticsConfiguration) {
         self.configuration = configuration
@@ -109,9 +112,15 @@ actor AnalyticsActor {
     #endif
 
     func cleanup() {
+        stopped = true
         flushTask?.cancel()
         flushTask = nil
         removeLifecycleObservers()
+    }
+
+    /// Whether the autoflush task or any lifecycle observer is still registered.
+    var hasLiveResources: Bool {
+        flushTask != nil || !notificationObservers.isEmpty
     }
 
     func debugLog(_ message: String) {
@@ -142,6 +151,10 @@ actor AnalyticsActor {
     }
 
     private func addNotificationObserver(_ observer: ObserverToken) {
+        guard !stopped else {
+            NotificationCenter.default.removeObserver(observer.value)
+            return
+        }
         notificationObservers.append(observer)
     }
 

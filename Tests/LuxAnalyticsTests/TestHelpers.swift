@@ -5,6 +5,10 @@ import Foundation
 /// Test helper to reset LuxAnalytics state between tests
 enum LuxAnalyticsTestHelper {
     static func reset() async {
+        // Stop the old instance first: dropping it alone leaves its autoflush task and
+        // lifecycle observers registered beside every later test.
+        await LuxAnalyticsStorage.shared.getInstance()?.stop()
+
         // Clear the storage through the actor
         await LuxAnalyticsStorage.shared.setInstance(nil)
         await LuxAnalyticsStorage.shared.setConfiguration(nil)

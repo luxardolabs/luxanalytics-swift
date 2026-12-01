@@ -10,8 +10,9 @@ import Testing
 /// LuxAnalyticsQueue.shared, GlobalCircuitBreaker.shared, AnalyticsSettings,
 /// the Keychain, the event stream) is nested here. `.serialized` on a
 /// suite applies to the suites nested in it, so these run one at a time
-/// instead of racing each other in parallel.
-@Suite(.serialized)
+/// instead of racing each other in parallel. `.resetsGlobalState` resets that state, and
+/// awaits the reset, before and after every test in them.
+@Suite(.serialized, .resetsGlobalState)
 enum GlobalStateTests {}
 
 // MARK: - Shared test helpers

@@ -99,7 +99,6 @@ extension GlobalStateTests {
             let config = try LuxAnalyticsConfiguration(
                 dsn: try #require(DevServer.dsn), autoFlushInterval: 3600)
             try await LuxAnalytics.initialize(with: config)
-            defer { Task { await LuxAnalyticsTestHelper.reset() } }
 
             try await LuxAnalytics.shared.track("end_to_end", metadata: ["suite": "DevServerEndToEndTests"])
             #expect(await LuxAnalyticsQueue.shared.queueSize == 1)
@@ -131,7 +130,6 @@ extension GlobalStateTests {
             await LuxAnalyticsTestHelper.reset()
             let config = try LuxAnalyticsConfiguration(dsn: try #require(DevServer.dsn), autoFlushInterval: 3_600)
             try await LuxAnalytics.initialize(with: config)
-            defer { Task { await LuxAnalyticsTestHelper.reset() } }
             await LuxAnalyticsQueue.shared.enqueue(bigEvent("oversized-1", megabytes: 6))
             await LuxAnalyticsQueue.shared.enqueue(bigEvent("oversized-2", megabytes: 6))
 
@@ -150,7 +148,6 @@ extension GlobalStateTests {
             await LuxAnalyticsTestHelper.reset()
             let config = try LuxAnalyticsConfiguration(dsn: try #require(DevServer.dsn), autoFlushInterval: 3_600)
             try await LuxAnalytics.initialize(with: config)
-            defer { Task { await LuxAnalyticsTestHelper.reset() } }
             await LuxAnalyticsQueue.shared.enqueue(bigEvent("too-big", megabytes: 11))
 
             await LuxAnalytics.flush()
@@ -172,7 +169,6 @@ extension GlobalStateTests {
             let base = try #require(DevServer.baseURL)
             let config = try LuxAnalyticsConfiguration(dsn: DevServer.unknownDSN(base), autoFlushInterval: 3600)
             try await LuxAnalytics.initialize(with: config)
-            defer { Task { await LuxAnalyticsTestHelper.reset() } }
 
             try await LuxAnalytics.shared.track("refused", metadata: ["suite": "DevServerEndToEndRejectionTests"])
             await LuxAnalytics.flush()

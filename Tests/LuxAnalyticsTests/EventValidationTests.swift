@@ -70,7 +70,6 @@ extension GlobalStateTests {
                 dsn: "https://cap-test@127.0.0.1:9/api/v1/events/cap",
                 autoFlushInterval: 3_600, maxQueueSize: 100_000, batchSize: 5_000, maxRetryAttempts: 0)
             try await LuxAnalytics.initialize(with: config)
-            defer { Task { await LuxAnalyticsTestHelper.reset() } }
             for i in 0..<1_200 {
                 await LuxAnalyticsQueue.shared.enqueue(
                     AnalyticsEvent(name: "e\(i)", timestamp: "2026-01-01T00:00:00Z", userId: nil, sessionId: nil, metadata: [:]))

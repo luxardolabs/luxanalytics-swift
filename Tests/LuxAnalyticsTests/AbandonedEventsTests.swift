@@ -14,7 +14,6 @@ extension GlobalStateTests {
                 dsn: "https://abandon-test@127.0.0.1:9/api/v1/events/abandon",
                 autoFlushInterval: 3_600, maxRetryAttempts: 0)
             try await LuxAnalytics.initialize(with: config)
-            defer { Task { await LuxAnalyticsTestHelper.reset() } }
 
             let stream = LuxAnalyticsEvents.eventStream
             try await LuxAnalytics.shared.track("doomed")

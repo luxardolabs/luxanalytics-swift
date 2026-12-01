@@ -89,7 +89,6 @@ extension GlobalStateTests {
             let config = try LuxAnalyticsConfiguration(
                 dsn: "https://rate-limit@test.example.com/api/v1/events/ratelimit", autoFlushInterval: 3_600)
             try await LuxAnalytics.initialize(with: config)
-            defer { Task { await LuxAnalyticsTestHelper.reset() } }
             let analytics = await LuxAnalytics.shared
             var batch = [QueuedEvent(event: smallEvent("rate_limited"))]
             for _ in 0..<(config.maxRetryAttempts + 1) {
@@ -118,7 +117,6 @@ extension GlobalStateTests {
         @Test func aSeparatorOnlyNameNoLongerLosesItsBatch() async throws {
             await LuxAnalyticsTestHelper.reset()
             try await LuxAnalytics.initialize(with: try LuxAnalyticsConfiguration(dsn: try dsn, autoFlushInterval: 3_600))
-            defer { Task { await LuxAnalyticsTestHelper.reset() } }
             try await LuxAnalytics.shared.track("hardening_valid_neighbour")
             await #expect(throws: LuxAnalyticsError.invalidEvent("the name is empty")) {
                 try await LuxAnalytics.shared.track("\u{1F}")
@@ -134,7 +132,6 @@ extension GlobalStateTests {
         @Test func afterAnOversizedEventIsDroppedBatchesAreFullSizeAgain() async throws {
             await LuxAnalyticsTestHelper.reset()
             try await LuxAnalytics.initialize(with: try LuxAnalyticsConfiguration(dsn: try dsn, autoFlushInterval: 3_600))
-            defer { Task { await LuxAnalyticsTestHelper.reset() } }
             let queue = LuxAnalyticsQueue.shared
             await queue.enqueue(
                 AnalyticsEvent(

@@ -82,6 +82,17 @@ public final class LuxAnalytics: Sendable {
         self.analyticsActor = AnalyticsActor(configuration: configuration)
     }
 
+    /// Cancel the autoflush task and remove the lifecycle observers. Dropping the instance
+    /// alone leaves both registered.
+    func stop() async {
+        await analyticsActor.cleanup()
+    }
+
+    /// Whether the autoflush task or any lifecycle observer is still registered.
+    var hasLiveResources: Bool {
+        get async { await analyticsActor.hasLiveResources }
+    }
+
     deinit {
         // Cleanup is handled by the actor's own lifecycle
         SecureLogger.log("LuxAnalytics instance deinit", category: .general, level: .debug)

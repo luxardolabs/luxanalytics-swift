@@ -27,6 +27,13 @@ actor AppAnalyticsContext {
         return context
     }
 
+    /// Use `context` as the cached context instead of reading the device. For tests: in a
+    /// host-less test bundle, the first UIDevice or UIApplication query makes a synchronous
+    /// call into the Simulator that can block for minutes when the machine is loaded.
+    func useFixedContext(_ context: [String: String]) {
+        cachedContext = context
+    }
+
     /// Force refresh the cached context (rarely needed)
     func refresh() async {
         cachedContext = await generateContext()
