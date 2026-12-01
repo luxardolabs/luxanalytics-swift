@@ -19,62 +19,32 @@ private func scripted(copy: OSStatus, add: OSStatus, adds: CallCount = CallCount
         addKey: { _ in
             adds.bump()
             return add
-        }
+        },
+        deleteKey: {}
     )
 }
 
 extension GlobalStateTests {
-    /// getOrCreateKey runs on every enqueue. Only a Keychain that will never answer (no
-    /// entitlement, as in this test bundle) waits retryInterval between asks. A locked device or
-    /// any other failure is asked on every call, as before, so no save is skipped that the
-    /// Keychain could have answered.
+    /// getOrCreateKey asks the Keychain on every call until it has the key, whatever the
+    /// failure, and once it has the key it never asks again or replaces it.
     @Suite(.serialized)
-    struct KeychainRetryTests {
-        @Test func onlyAMissingEntitlementWaits() {
-            #expect(QueueEncryption.waitsBeforeRetry(errSecMissingEntitlement))
-            #expect(!QueueEncryption.waitsBeforeRetry(errSecInteractionNotAllowed))
-            #expect(!QueueEncryption.waitsBeforeRetry(errSecNotAvailable))
-            #expect(!QueueEncryption.waitsBeforeRetry(errSecItemNotFound))
-            #expect(!QueueEncryption.waitsBeforeRetry(errSecDuplicateItem))
-            #expect(!QueueEncryption.waitsBeforeRetry(errSecSuccess))
-        }
-
+    struct KeychainSeamTests {
         @Test(
-            "A locked or briefly failing Keychain is asked on every call",
+            "Every failure is asked again on the next call",
             arguments: [
+                (errSecMissingEntitlement, errSecMissingEntitlement),
                 (errSecInteractionNotAllowed, errSecInteractionNotAllowed),
                 (errSecItemNotFound, errSecInteractionNotAllowed),
                 (errSecNotAvailable, errSecNotAvailable),
+                (errSecMissingEntitlement, errSecDuplicateItem),
             ])
-        func aFailureThatCanClearIsAskedOnEveryCall(copy: OSStatus, add: OSStatus) {
+        func everyFailureIsAskedAgain(copy: OSStatus, add: OSStatus) {
             QueueEncryption.useKeychain(scripted(copy: copy, add: add))
-            defer { QueueEncryption.useKeychain(.system) }
             let before = QueueEncryption.keychainAttempts
             for _ in 0..<3 {
                 #expect(QueueEncryption.getOrCreateKey() == nil)
             }
             #expect(QueueEncryption.keychainAttempts - before == 3)
-        }
-
-        @Test func anUnentitledKeychainIsAskedAtMostOnceASecond() {
-            QueueEncryption.useKeychain(scripted(copy: errSecMissingEntitlement, add: errSecMissingEntitlement))
-            defer { QueueEncryption.useKeychain(.system) }
-            #expect(QueueEncryption.getOrCreateKey() == nil)
-            let before = QueueEncryption.keychainAttempts
-            for _ in 0..<100 {
-                #expect(QueueEncryption.getOrCreateKey() == nil)
-            }
-            #expect(QueueEncryption.keychainAttempts - before == 0)
-        }
-
-        @Test func anUnentitledKeychainIsAskedAgainAfterTheInterval() async throws {
-            QueueEncryption.useKeychain(scripted(copy: errSecMissingEntitlement, add: errSecMissingEntitlement))
-            defer { QueueEncryption.useKeychain(.system) }
-            #expect(QueueEncryption.getOrCreateKey() == nil)
-            let before = QueueEncryption.keychainAttempts
-            try await Task.sleep(for: QueueEncryption.retryInterval + .milliseconds(100))
-            #expect(QueueEncryption.getOrCreateKey() == nil)
-            #expect(QueueEncryption.keychainAttempts == before + 1)
         }
 
         @Test func aStoredKeyIsReadCachedAndNeverReplaced() {
@@ -86,9 +56,9 @@ extension GlobalStateTests {
                     addKey: { _ in
                         adds.bump()
                         return errSecSuccess
-                    }
+                    },
+                    deleteKey: {}
                 ))
-            defer { QueueEncryption.useKeychain(.system) }
             let before = QueueEncryption.keychainAttempts
             let key = QueueEncryption.getOrCreateKey()
             #expect(key?.withUnsafeBytes { Data($0) } == stored)
@@ -102,10 +72,17 @@ extension GlobalStateTests {
         @Test func aNewKeyIsStoredOnlyWhenNoneIsFound() {
             let adds = CallCount()
             QueueEncryption.useKeychain(scripted(copy: errSecItemNotFound, add: errSecSuccess, adds: adds))
-            defer { QueueEncryption.useKeychain(.system) }
             #expect(QueueEncryption.getOrCreateKey() != nil)
             _ = QueueEncryption.getOrCreateKey()
             #expect(adds.value == 1)
         }
+
+        @Test func deleteKeyGoesThroughTheKeychainAndTheNextCallMakesANewKey() throws {
+            let first = try #require(QueueEncryption.getOrCreateKey())
+            QueueEncryption.deleteKey()
+            let second = try #require(QueueEncryption.getOrCreateKey())
+            #expect(first.withUnsafeBytes { Data($0) } != second.withUnsafeBytes { Data($0) })
+        }
+
     }
 }

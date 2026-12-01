@@ -1,5 +1,4 @@
 import Foundation
-import Security
 import Testing
 
 @testable import LuxAnalytics
@@ -18,24 +17,6 @@ enum GlobalStateTests {}
 // MARK: - Shared test helpers
 
 private let validDSN = "https://testpublic@test.example.com/api/v1/events/testproject"
-
-/// Probes whether the Keychain is usable in the current test environment.
-/// A SwiftPM test bundle has no app host, so Keychain access is unentitled
-/// (errSecMissingEntitlement) and the encryption-key tests must skip rather
-/// than report a false failure. They run normally with a host app / on device.
-private func keychainIsAvailable() -> Bool {
-    let base: [String: Any] = [
-        kSecClass as String: kSecClassGenericPassword,
-        kSecAttrService as String: "LuxAnalyticsTests",
-        kSecAttrAccount as String: "com.luxardolabs.LuxAnalytics.keychainProbe",
-    ]
-    SecItemDelete(base as CFDictionary)
-    var add = base
-    add[kSecValueData as String] = Data("probe".utf8)
-    let status = SecItemAdd(add as CFDictionary, nil)
-    SecItemDelete(base as CFDictionary)
-    return status == errSecSuccess
-}
 
 private func makeEvent(_ name: String) -> AnalyticsEvent {
     AnalyticsEvent(
@@ -196,7 +177,7 @@ struct SecureLoggerTests {
 extension GlobalStateTests {
     @Suite(.serialized)
     struct QueueEncryptionTests {
-        @Test(.enabled(if: keychainIsAvailable()))
+        @Test
         func encryptDecryptRoundTrips() throws {
             let original = Data("sensitive payload \u{1F510}".utf8)
             let encrypted = try #require(QueueEncryption.encrypt(original))
@@ -205,7 +186,7 @@ extension GlobalStateTests {
             #expect(decrypted == original)
         }
 
-        @Test(.enabled(if: keychainIsAvailable()))
+        @Test
         func regeneratesUsableKeyAfterDeletion() throws {
             _ = QueueEncryption.encrypt(Data("warm up".utf8))
             QueueEncryption.deleteKey()  // clears Keychain entry AND the in-memory cache
