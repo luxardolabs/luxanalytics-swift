@@ -29,35 +29,39 @@ enum QueueEncryption {
 
         static let system = KeychainCalls(
             copyKey: {
-                let query: [String: Any] = [
-                    kSecClass as String: kSecClassGenericPassword,
-                    kSecAttrService as String: "com.luxardolabs.LuxAnalytics",
-                    kSecAttrAccount as String: "EncryptionKey",
-                    kSecReturnData as String: true,
-                ]
                 var result: AnyObject?
-                let status = SecItemCopyMatching(query as CFDictionary, &result)
+                let status = SecItemCopyMatching(readQuery() as CFDictionary, &result)
                 return (status, result as? Data)
             },
             addKey: { keyData in
-                let addQuery: [String: Any] = [
-                    kSecClass as String: kSecClassGenericPassword,
-                    kSecAttrService as String: "com.luxardolabs.LuxAnalytics",
-                    kSecAttrAccount as String: "EncryptionKey",
-                    kSecValueData as String: keyData,
-                    kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
-                ]
-                return SecItemAdd(addQuery as CFDictionary, nil)
+                SecItemAdd(addQuery(keyData) as CFDictionary, nil)
             },
             deleteKey: {
-                let query: [String: Any] = [
-                    kSecClass as String: kSecClassGenericPassword,
-                    kSecAttrService as String: "com.luxardolabs.LuxAnalytics",
-                    kSecAttrAccount as String: "EncryptionKey",
-                ]
-                SecItemDelete(query as CFDictionary)
+                _ = SecItemDelete(itemQuery() as CFDictionary)
             }
         )
+
+        /// The one Keychain item that holds the key.
+        static func itemQuery() -> [String: Any] {
+            [
+                kSecClass as String: kSecClassGenericPassword,
+                kSecAttrService as String: "com.luxardolabs.LuxAnalytics",
+                kSecAttrAccount as String: "EncryptionKey",
+            ]
+        }
+
+        /// Read the item's data.
+        static func readQuery() -> [String: Any] {
+            itemQuery().merging([kSecReturnData as String: true]) { $1 }
+        }
+
+        /// Store `keyData` as the item, readable after first unlock and never leaving the device.
+        static func addQuery(_ keyData: Data) -> [String: Any] {
+            itemQuery().merging([
+                kSecValueData as String: keyData,
+                kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
+            ]) { $1 }
+        }
     }
 
     /// Use `calls` for the Keychain, with no key cached. For tests.
