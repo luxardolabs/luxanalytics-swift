@@ -73,6 +73,10 @@ struct HostChecks {
     // MARK: - Phases
 
     private func first() async {
+        // A fresh install has no queue key. An uninstall doesn't remove Keychain items, so a key
+        // an earlier run stored would let this phase pass without ever storing one: delete it.
+        QueueEncryption.deleteKey()
+
         // Before anything touches the queue: its first access must delete a pre-encryption
         // plaintext queue.
         UserDefaults.standard.set(Data("[]".utf8), forKey: LuxAnalyticsQueue.plaintextQueueKey)

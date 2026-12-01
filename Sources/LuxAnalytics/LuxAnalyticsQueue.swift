@@ -26,7 +26,9 @@ actor LuxAnalyticsQueue {
     private var overflowStrategy = LuxAnalyticsDefaults.overflowStrategy
     private var eventTTL = LuxAnalyticsDefaults.eventTTL
 
-    private init(userDefaults: UserDefaults = .standard) {
+    /// The SDK uses `shared`. Tests build their own, on their own UserDefaults, to check how a
+    /// queue saved by an earlier launch is loaded.
+    init(userDefaults: UserDefaults = .standard) {
         self.userDefaults = userDefaults
     }
 
