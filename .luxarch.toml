@@ -1,0 +1,5 @@
+# Who pushes: the owner's call, written down once (FLEET-AGENT-CONDUCT-STANDARD, "[agents] push").
+# The agent pushes every commit it lands (owner, 2026-11-30). A release still runs only when the
+# owner says so.
+[agents]
+push = "agent"
