@@ -21,6 +21,9 @@ enum LuxAnalyticsTestHelper {
 
         // Reset diagnostics
         await LuxAnalyticsDiagnostics.shared.reset()
+
+        // Put the system Keychain back, in case a test scripted its answers
+        QueueEncryption.useKeychain(.system)
     }
 
     static func initializeForTesting() async throws {

@@ -2,10 +2,6 @@ import CryptoKit
 import Foundation
 import Synchronization
 
-#if canImport(UIKit)
-import UIKit
-#endif
-
 /// Handles encryption and decryption of the event queue
 enum QueueEncryption {
 
@@ -15,39 +11,65 @@ enum QueueEncryption {
         var key: SymmetricKey?
         /// When the Keychain last failed in a way that waits (waitsBeforeRetry); nil otherwise.
         var failedAt: ContinuousClock.Instant?
-        /// Whether the unlock observer is registered.
-        var watchingUnlock = false
         /// How many times the Keychain has been asked for the key. Read by tests.
         var attempts = 0
+        /// The Keychain calls in use: the system's, or a test's scripted answers.
+        var keychain = KeychainCalls.system
     }
 
     private static let state = Mutex(KeyState())
 
+    /// The two Keychain calls getOrCreateKey makes. Tests replace them to script the Keychain's
+    /// answers: the Simulator can't be locked, and this package's test bundle has no entitlement.
+    struct KeychainCalls: Sendable {
+        /// Read the stored key: the status, and the key's bytes on success.
+        var copyKey: @Sendable () -> (OSStatus, Data?)
+        /// Store a new key's bytes: the status.
+        var addKey: @Sendable (Data) -> OSStatus
+
+        static let system = KeychainCalls(
+            copyKey: {
+                let query: [String: Any] = [
+                    kSecClass as String: kSecClassGenericPassword,
+                    kSecAttrService as String: "com.luxardolabs.LuxAnalytics",
+                    kSecAttrAccount as String: "EncryptionKey",
+                    kSecReturnData as String: true,
+                ]
+                var result: AnyObject?
+                let status = SecItemCopyMatching(query as CFDictionary, &result)
+                return (status, result as? Data)
+            },
+            addKey: { keyData in
+                let addQuery: [String: Any] = [
+                    kSecClass as String: kSecClassGenericPassword,
+                    kSecAttrService as String: "com.luxardolabs.LuxAnalytics",
+                    kSecAttrAccount as String: "EncryptionKey",
+                    kSecValueData as String: keyData,
+                    kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
+                ]
+                return SecItemAdd(addQuery as CFDictionary, nil)
+            }
+        )
+    }
+
+    /// Use `calls` for the Keychain, with no key cached and no wait running. For tests.
+    static func useKeychain(_ calls: KeychainCalls) {
+        state.withLock {
+            $0.keychain = calls
+            $0.key = nil
+            $0.failedAt = nil
+        }
+    }
+
     /// After the Keychain fails to give the key, how long until it is asked again.
     static let retryInterval: Duration = .seconds(1)
 
-    /// Whether a failure with this status waits retryInterval before the Keychain is asked again:
-    /// a locked device (which unlocking ends at once, see watchForUnlock) or a missing
-    /// entitlement (which never ends). Any other failure is asked again on the next call, so a
-    /// save is never skipped that the Keychain could have answered.
+    /// Whether a failure with this status waits retryInterval before the Keychain is asked
+    /// again: only a missing entitlement, which never clears, and every save fails either way. A
+    /// locked device and every other failure are asked again on the next call, so no save is
+    /// skipped that the Keychain could have answered.
     static func waitsBeforeRetry(_ status: OSStatus) -> Bool {
-        status == errSecInteractionNotAllowed || status == errSecMissingEntitlement
-    }
-
-    /// End a wait as soon as the device unlocks, so the first save after unlock reaches the
-    /// disk. Registered once, the first time a failure waits; it lives as long as the process.
-    private static func watchForUnlock(_ state: inout KeyState) {
-        #if canImport(UIKit)
-        guard !state.watchingUnlock else { return }
-        state.watchingUnlock = true
-        _ = NotificationCenter.default.addObserver(
-            forName: UIApplication.protectedDataDidBecomeAvailableNotification,
-            object: nil,
-            queue: nil
-        ) { _ in
-            Self.state.withLock { $0.failedAt = nil }
-        }
-        #endif
+        status == errSecMissingEntitlement
     }
 
     /// How many times the Keychain has been asked for the key in this process.
@@ -66,45 +88,26 @@ enum QueueEncryption {
             if let existing = state.key {
                 return existing
             }
-            // While the device is locked or the entitlement is missing, every enqueue would ask
-            // the Keychain twice. Ask at most once per retryInterval; the queue stays in memory.
+            // Without the entitlement, every enqueue would ask the Keychain twice and fail. Ask at
+            // most once per retryInterval; the queue stays in memory, as it would anyway.
             if let failedAt = state.failedAt, ContinuousClock.now - failedAt < retryInterval {
                 return nil
             }
             state.attempts += 1
 
             // Try to retrieve existing key from Keychain
-            let query: [String: Any] = [
-                kSecClass as String: kSecClassGenericPassword,
-                kSecAttrService as String: "com.luxardolabs.LuxAnalytics",
-                kSecAttrAccount as String: "EncryptionKey",
-                kSecReturnData as String: true,
-            ]
+            let (status, storedKey) = state.keychain.copyKey()
 
-            var result: AnyObject?
-            let status = SecItemCopyMatching(query as CFDictionary, &result)
-
-            if status == errSecSuccess, let keyData = result as? Data {
+            if status == errSecSuccess, let keyData = storedKey {
                 let key = SymmetricKey(data: keyData)
                 state.key = key
                 state.failedAt = nil
                 return key
             }
 
-            // Generate new key
+            // Generate a new key and store it. SecItemAdd never replaces an existing item.
             let newKey = generateKey()
-            let keyData = newKey.withUnsafeBytes { Data($0) }
-
-            // Store in Keychain
-            let addQuery: [String: Any] = [
-                kSecClass as String: kSecClassGenericPassword,
-                kSecAttrService as String: "com.luxardolabs.LuxAnalytics",
-                kSecAttrAccount as String: "EncryptionKey",
-                kSecValueData as String: keyData,
-                kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
-            ]
-
-            let addStatus = SecItemAdd(addQuery as CFDictionary, nil)
+            let addStatus = state.keychain.addKey(newKey.withUnsafeBytes { Data($0) })
             if addStatus == errSecSuccess {
                 state.key = newKey
                 state.failedAt = nil
@@ -114,7 +117,6 @@ enum QueueEncryption {
             // If we can't store the key, encryption is not available
             if waitsBeforeRetry(status) || waitsBeforeRetry(addStatus) {
                 state.failedAt = .now
-                watchForUnlock(&state)
             } else {
                 state.failedAt = nil
             }
