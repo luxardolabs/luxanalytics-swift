@@ -8,7 +8,7 @@ VERSION := $(shell cat VERSION)
 # The pin is a committed fact, so it uses `:=` and can't be shadowed by a Makefile.local.
 # The checkout PATH is per-site topology and stays overridable with `?=`.
 LUXIOS_VERSION := 0.13.0
-# Public on GitHub: the fleet's private denylist applies to this repo (luxios 0.9.1).
+# Public on GitHub: the fleet's private denylist applies to this repo.
 LUXIOS_VISIBILITY := public
 LUXIOS         ?= ../luxios
 
@@ -20,9 +20,8 @@ LUXIOS         ?= ../luxios
 #              check and §9 print a skip line). DESIGN_SYS is unset for the same reason.
 #   BUILD_CMD  xcodebuild for the iOS Simulator (the package is iOS-only)
 #   CONTRACT_FACTS  none: a library has no API contract of its own, and its gate must not
-#              depend on a running server (owner decision, 2026-11-30). luxios 0.13.0 refuses
-#              `none` beside URLSession, so the contract stage stays red until the luxios
-#              escalation (LUXANALYTI-181) is ruled on.
+#              depend on a running server. luxios refuses `none` beside URLSession, so the
+#              contract stage is red until luxios accepts a library's declaration.
 #   CONTRACT_TESTS  none, beside CONTRACT_FACTS=none. ContractTests/ still runs on its own
 #              with `swift test` in that directory.
 APP_SRC   := Sources/LuxAnalytics:Tests/LuxAnalyticsTests:Tests/HostApp:ContractTests/Tests

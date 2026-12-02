@@ -6,8 +6,7 @@ import Testing
 
 extension GlobalStateTests {
     /// How the queue reaches the disk and comes back: always encrypted, never in plaintext, and
-    /// a saved queue this launch can't read is left where it is. The first two tests came from
-    /// the adversarial pass on LUXANALYTI-183.
+    /// a saved queue this launch can't read is left where it is.
     @Suite(.serialized)
     struct QueuePersistenceTests {
         static let queueKey = "com.luxardolabs.LuxAnalytics.eventQueue.v2"

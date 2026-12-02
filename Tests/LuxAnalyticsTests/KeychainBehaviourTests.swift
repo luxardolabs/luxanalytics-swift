@@ -13,8 +13,7 @@ private final class CallLog: Sendable {
 }
 
 extension GlobalStateTests {
-    /// How QueueEncryption uses the Keychain, and the exact item it reads and writes. The first
-    /// three tests came from the adversarial pass on LUXANALYTI-183.
+    /// How QueueEncryption uses the Keychain, and the exact item it reads and writes.
     @Suite(.serialized)
     struct KeychainBehaviourTests {
         /// Any failed read, not only errSecItemNotFound, goes on to make and store a new key,
