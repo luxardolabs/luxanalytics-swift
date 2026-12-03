@@ -44,12 +44,14 @@ actor LuxAnalyticsQueue {
 
     /// The queue, loading the persisted events on first use. Loading lazily (rather
     /// than in a Task started from init) means an enqueue can never run before the
-    /// load and overwrite the previous session's events.
+    /// load and overwrite the previous session's events. While the saved queue can't be read
+    /// yet (no key: the Keychain is locked before first unlock), every access tries again,
+    /// and the saved events join the queue, ahead of this launch's, once it opens.
     private var events: [QueuedEvent] {
         get {
-            if !isLoaded {
+            if !isLoaded, let saved = loadQueue() {
                 isLoaded = true
-                queueCache = loadQueue() + queueCache
+                queueCache = saved + queueCache
                 // Versions before queue encryption kept the queue here in plaintext. It isn't
                 // migrated; delete it so unencrypted events don't stay on disk.
                 userDefaults.removeObject(forKey: Self.plaintextQueueKey)
@@ -57,7 +59,6 @@ actor LuxAnalyticsQueue {
             return queueCache
         }
         set {
-            isLoaded = true
             queueCache = newValue
         }
     }
@@ -132,10 +133,10 @@ actor LuxAnalyticsQueue {
         inFlight.count + events.count
     }
 
-    /// Make room for one more event under the hard limit. Only pending events are dropped: an
-    /// in-flight batch is settled by the server's answer.
-    /// - Returns: false when the new event should be dropped: the strategy is `.dropNewest`, or
-    ///   in-flight batches alone fill the limit.
+    /// Make room for one more event under the hard limit. In-flight events are the oldest; one
+    /// dropped here leaves the saved queue and doesn't come back whatever the server answers
+    /// (its send, already on its way, may still deliver it).
+    /// - Returns: false when the strategy is `.dropNewest` and the new event should be dropped.
     private func makeRoom() -> Bool {
         guard savedCount >= maxSizeHard else { return true }
         SecureLogger.log(
@@ -144,19 +145,24 @@ actor LuxAnalyticsQueue {
         case .dropNewest:
             return false
         case .dropOldest:
-            let toRemove = min(savedCount - maxSizeHard + 1, events.count)
-            if toRemove > 0 {
-                events.removeFirst(toRemove)
-                notifyDropped(toRemove, reason: .dropOldest)
-            }
+            let toRemove = savedCount - maxSizeHard + 1
+            let fromFlight = min(toRemove, inFlight.count)
+            dropInFlight(fromFlight)
+            events.removeFirst(toRemove - fromFlight)
+            notifyDropped(toRemove, reason: .dropOldest)
         case .dropAll:
-            let toRemove = events.count
-            if toRemove > 0 {
-                events.removeAll()
-                notifyDropped(toRemove, reason: .dropAll)
-            }
+            let toRemove = savedCount
+            dropInFlight(inFlight.count)
+            events.removeAll()
+            notifyDropped(toRemove, reason: .dropAll)
         }
-        return savedCount < maxSizeHard
+        return true
+    }
+
+    /// Drop the oldest `count` in-flight events from the saved queue, for good.
+    private func dropInFlight(_ count: Int) {
+        clearedInFlight.formUnion(inFlight.prefix(count).map(\.event.id))
+        inFlight.removeFirst(count)
     }
 
     private func notifyDropped(_ count: Int, reason: QueueOverflowStrategy) {
@@ -168,10 +174,13 @@ actor LuxAnalyticsQueue {
     /// Where versions before queue encryption kept the queue, unencrypted.
     static let plaintextQueueKey = "com.luxardolabs.LuxAnalytics.eventQueue"
 
-    /// The persisted queue, decrypted; empty if there is none or it can't be read.
-    private func loadQueue() -> [QueuedEvent] {
-        guard let encryptedData = userDefaults.data(forKey: queueKey),
-            let decrypted = QueueEncryption.decrypt(encryptedData),
+    /// The persisted queue, decrypted: empty if there is none, or if it can never be read (the
+    /// key that sealed it is gone). Nil while no key is available yet: the Keychain is locked
+    /// before first unlock, and a later load can still read it.
+    private func loadQueue() -> [QueuedEvent]? {
+        guard let encryptedData = userDefaults.data(forKey: queueKey) else { return [] }
+        guard QueueEncryption.getOrCreateKey() != nil else { return nil }
+        guard let decrypted = QueueEncryption.decrypt(encryptedData),
             let events = JSONCoders.decode([QueuedEvent].self, from: decrypted)
         else { return [] }
         return events

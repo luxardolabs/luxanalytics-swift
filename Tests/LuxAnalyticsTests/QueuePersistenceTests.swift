@@ -1,5 +1,6 @@
 import Foundation
 import Security
+import Synchronization
 import Testing
 
 @testable import LuxAnalytics
@@ -195,10 +196,14 @@ extension GlobalStateTests {
             await AnalyticsSettings.shared.setEnabled(true)
         }
 
-        /// Batches in flight count toward the hard limit: with three taken and the queue filled
-        /// again, the saved queue still holds at most the limit, and keeps the batches in flight.
-        @Test(arguments: [QueueOverflowStrategy.dropNewest, .dropOldest, .dropAll])
-        func batchesInFlightCountTowardTheHardLimit(strategy: QueueOverflowStrategy) async throws {
+        /// Batches in flight count toward the hard limit: three rounds of filling the queue and
+        /// taking a batch leave at most the limit saved, chosen by the overflow strategy.
+        @Test(arguments: [
+            (QueueOverflowStrategy.dropNewest, ["r0e0", "r0e1", "r0e2"]),
+            (.dropOldest, ["r2e0", "r2e1", "r2e2"]),
+            (.dropAll, ["r2e0", "r2e1", "r2e2"]),
+        ])
+        func batchesInFlightCountTowardTheHardLimit(strategy: QueueOverflowStrategy, saved: [String]) async throws {
             let suite = try freshSuite()
             defer { try? defaults(suite).removePersistentDomain(forName: suite) }
             let queue = try await queue(suite, holding: [])
@@ -209,8 +214,116 @@ extension GlobalStateTests {
                 }
                 _ = await queue.dequeue(limit: 3)
             }
-            let loaded = try await nextLaunchLoads(suite)
-            #expect(loaded == ["r0e0", "r0e1", "r0e2"])
+            #expect(try await nextLaunchLoads(suite) == saved)
+        }
+
+        /// With a batch in flight filling the limit (a hard limit at or below batchSize), an event
+        /// tracked during the send is kept by the configured strategy, which drops in-flight
+        /// events from the saved queue and reports them with that strategy. A dropped event
+        /// doesn't come back when its send fails.
+        @Test(arguments: [
+            (QueueOverflowStrategy.dropOldest, 200, 1, ["c"]),
+            (.dropOldest, 500, 1, ["c", "b"]),
+            (.dropAll, 200, 2, ["c"]),
+            (.dropAll, 500, 2, ["c"]),
+        ])
+        func anEventTrackedWhileABatchFillsTheLimitFollowsTheStrategy(
+            strategy: QueueOverflowStrategy, answer: Int, droppedCount: Int, saved: [String]
+        ) async throws {
+            let suite = try freshSuite()
+            defer { try? defaults(suite).removePersistentDomain(forName: suite) }
+            let queue = try await queue(suite, holding: [])
+            await queue.configure(maxSizeHard: 2, overflowStrategy: strategy, eventTTL: 86_400)
+            await queue.enqueue(event("a"))
+            await queue.enqueue(event("b"))
+            var batch = await queue.dequeue(limit: 2)
+            let stream = LuxAnalyticsEvents.eventStream
+            await queue.enqueue(event("c"))
+            let dropped = await firstDrop(in: stream)
+            if answer == 200 {
+                await queue.finish(batch)
+            } else {
+                for index in batch.indices { batch[index].recordFailedAttempt() }
+                await queue.retry(batch)
+            }
+            #expect(dropped?.reason == strategy)
+            #expect(dropped?.count == droppedCount)
+            #expect(try await nextLaunchLoads(suite) == saved)
+        }
+
+        private func firstDrop(
+            in stream: AsyncStream<AnalyticsEventNotification>
+        ) async -> (count: Int, reason: QueueOverflowStrategy)? {
+            await withTaskGroup(of: (count: Int, reason: QueueOverflowStrategy)?.self) { group in
+                group.addTask {
+                    for await notification in stream {
+                        if case .eventsDropped(let count, let reason) = notification {
+                            return (count, reason)
+                        }
+                    }
+                    return nil
+                }
+                group.addTask {
+                    try? await Task.sleep(for: .seconds(1))
+                    return nil
+                }
+                let first = await group.next().flatMap { $0 }
+                group.cancelAll()
+                return first
+            }
+        }
+
+        // MARK: A launch before first unlock
+
+        /// A Keychain that refuses every call, as one does before first unlock, until `unlock()`;
+        /// then it answers as `inner`, which holds the key an earlier launch stored.
+        final class LockableKeychain: Sendable {
+            private let locked = Mutex(true)
+            private let inner: QueueEncryption.KeychainCalls
+
+            init(inner: QueueEncryption.KeychainCalls) {
+                self.inner = inner
+            }
+
+            func unlock() {
+                locked.withLock { $0 = false }
+            }
+
+            var calls: QueueEncryption.KeychainCalls {
+                QueueEncryption.KeychainCalls(
+                    copyKey: { [self] in
+                        locked.withLock { $0 } ? (errSecInteractionNotAllowed, nil) : inner.copyKey()
+                    },
+                    addKey: { [self] data in
+                        locked.withLock { $0 } ? errSecInteractionNotAllowed : inner.addKey(data)
+                    },
+                    deleteKey: {}
+                )
+            }
+        }
+
+        /// A launch dies with a batch in flight. The next starts before first unlock (a background
+        /// launch after a reboot) and tracks an event; once the device unlocks, it loads the saved
+        /// queue and saves it with its own events behind, and the launch after loads them all.
+        @Test func aLaunchBeforeFirstUnlockKeepsTheSavedQueue() async throws {
+            let suite = try freshSuite()
+            defer { try? defaults(suite).removePersistentDomain(forName: suite) }
+            let keychain = QueueEncryption.KeychainCalls.inMemory()
+            QueueEncryption.useKeychain(keychain)
+            let first = LuxAnalyticsQueue(userDefaults: try defaults(suite))
+            await first.enqueue(event("a"))
+            await first.enqueue(event("b"))
+            _ = await first.dequeue(limit: 10)
+
+            let lockable = LockableKeychain(inner: keychain)
+            QueueEncryption.useKeychain(lockable.calls)
+            let second = LuxAnalyticsQueue(userDefaults: try defaults(suite))
+            await second.enqueue(event("c"))
+            lockable.unlock()
+            await second.enqueue(event("d"))
+
+            QueueEncryption.useKeychain(keychain)
+            #expect(try await nextLaunchLoads(suite) == ["a", "b", "c", "d"])
         }
     }
 }
