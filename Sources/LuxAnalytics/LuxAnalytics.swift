@@ -138,10 +138,11 @@ public final class LuxAnalytics: Sendable {
         await analyticsActor.debugLog("Tracking event: \(name) - queuing for batch")
 
         // Always queue events for batching - never send immediately
-        await LuxAnalyticsQueue.shared.enqueue(event)
-
-        // Notify via async stream
-        await LuxAnalytics.notifyEventQueued(event)
+        // The hard limit may drop the event itself (`.dropNewest`): that is reported as dropped,
+        // not queued.
+        if await LuxAnalyticsQueue.shared.enqueue(event) {
+            await LuxAnalytics.notifyEventQueued(event)
+        }
 
         // Auto-flush if queue is getting full
         if await LuxAnalyticsQueue.shared.queueSize >= config.maxQueueSize {

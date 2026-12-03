@@ -128,24 +128,26 @@ actor LuxAnalyticsQueue {
         return events.count
     }
 
-    func enqueue(_ event: AnalyticsEvent) {
-        enqueue(QueuedEvent(event: event))
-    }
-
     /// Add an event and save the queue.
-    private func enqueue(_ queuedEvent: QueuedEvent) {
+    /// - Returns: false when the hard limit dropped the event instead (`.dropNewest`).
+    @discardableResult
+    func enqueue(_ event: AnalyticsEvent) -> Bool {
         open()
-        append(queuedEvent)
+        let kept = append(QueuedEvent(event: event))
         saveQueue()
+        return kept
     }
 
     /// Append an event, applying the overflow strategy when the queue is at its hard limit.
-    private func append(_ queuedEvent: QueuedEvent) {
+    /// - Returns: false when the strategy dropped the event itself.
+    @discardableResult
+    private func append(_ queuedEvent: QueuedEvent) -> Bool {
         guard makeRoom() else {
             notifyDropped(1, reason: .dropNewest)
-            return
+            return false
         }
         events.append(queuedEvent)
+        return true
     }
 
     /// Take up to `limit` events that are ready to send, in queue order, and hold them in flight
@@ -282,10 +284,11 @@ actor LuxAnalyticsQueue {
         open()
         let now = Date()
         let queued = inFlight + events
-        let oldestEvent = queued.first
-        let newestEvent = queued.last
-        let oldestEventAge = oldestEvent.map { now.timeIntervalSince($0.queuedAt) }
-        let newestEventAge = newestEvent.map { now.timeIntervalSince($0.queuedAt) }
+        // Queue order isn't age order: a batch in flight can be newer than events held back by
+        // their retry backoff, and a retried event goes to the back.
+        let queuedTimes = queued.map(\.queuedAt)
+        let oldestEventAge = queuedTimes.min().map { now.timeIntervalSince($0) }
+        let newestEventAge = queuedTimes.max().map { now.timeIntervalSince($0) }
 
         // Calculate total size
         let totalSizeBytes = queued.reduce(0) { total, event in
