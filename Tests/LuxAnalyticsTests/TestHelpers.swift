@@ -13,18 +13,20 @@ enum LuxAnalyticsTestHelper {
         await LuxAnalyticsStorage.shared.setInstance(nil)
         await LuxAnalyticsStorage.shared.setConfiguration(nil)
 
-        // Clear any queued events
+        // A fresh in-memory Keychain: the test bundle's real one refuses every call (no
+        // entitlement), and a test's scripted Keychain must not reach the next test. Set first:
+        // clearing opens the queue, and a queue that opens without a key saves nothing.
+        QueueEncryption.useKeychain(.inMemory())
+
+        // Delete the saved queue, then start the queue as a new launch would
         await LuxAnalyticsQueue.shared.clear()
+        await LuxAnalyticsQueue.shared.relaunchForTesting()
 
         // Reset circuit breakers
         await GlobalCircuitBreaker.shared.clear()
 
         // Reset diagnostics
         await LuxAnalyticsDiagnostics.shared.reset()
-
-        // A fresh in-memory Keychain: the test bundle's real one refuses every call (no
-        // entitlement), and a test's scripted Keychain must not reach the next test
-        QueueEncryption.useKeychain(.inMemory())
     }
 
     static func initializeForTesting() async throws {

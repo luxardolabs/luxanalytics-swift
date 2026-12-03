@@ -20,9 +20,13 @@ actor LuxAnalyticsQueue {
     /// launch's, held in memory.
     private var events: [QueuedEvent] = []
 
-    /// Whether the saved queue has been read (see `open()`). Until then nothing is saved and
-    /// nothing is sent.
+    /// Whether the queue is open (see `open()`). Until then nothing is saved and nothing is sent.
     private var isOpen = false
+
+    /// Whether this process may save the queue: only once it has read what was saved (or found
+    /// nothing), so it never writes over saved events it hasn't read. A queue that opened
+    /// without a key (the Keychain fails for good) runs from memory and saves nothing.
+    private var canSave = false
 
     /// Whether `configure` has set the limits. Until then `eventTTL` is the default, not the
     /// app's, so opening the queue doesn't clean expired events: `configure` does.
@@ -60,8 +64,13 @@ actor LuxAnalyticsQueue {
     @discardableResult
     private func open() -> Bool {
         guard !isOpen else { return true }
-        guard let saved = loadQueue() else { return false }
+        guard let found = loadQueue() else { return false }
         isOpen = true
+        var saved: [QueuedEvent] = []
+        if case .read(let events) = found {
+            saved = events
+            canSave = true
+        }
         // Versions before queue encryption kept the queue here in plaintext. It isn't
         // migrated; delete it so unencrypted events don't stay on disk.
         userDefaults.removeObject(forKey: Self.plaintextQueueKey)
@@ -202,29 +211,36 @@ actor LuxAnalyticsQueue {
     /// Where versions before queue encryption kept the queue, unencrypted.
     static let plaintextQueueKey = "com.luxardolabs.LuxAnalytics.eventQueue"
 
-    /// The persisted queue, decrypted: empty if there is none, or if it can never be read (the
-    /// key that sealed it is gone, or the Keychain fails for good: the queue then works from
-    /// memory, unsaved). Nil while the Keychain is locked before first unlock: UserDefaults,
+    /// What loading found.
+    private enum SavedQueue {
+        /// The saved events: none if nothing was saved, or if what was saved can never be read
+        /// (the key that sealed it is gone).
+        case read([QueuedEvent])
+        /// The Keychain fails for good, so whatever is saved stays unread.
+        case unread
+    }
+
+    /// The persisted queue. Nil while the Keychain is locked before first unlock: UserDefaults,
     /// protected the same way, may read as empty then, so the key is asked for before an empty
     /// read is believed.
-    private func loadQueue() -> [QueuedEvent]? {
+    private func loadQueue() -> SavedQueue? {
         switch QueueEncryption.lookUpKey() {
         case .locked: return nil
-        case .unavailable: return []
+        case .unavailable: return .unread
         case .key: break
         }
-        guard let encryptedData = userDefaults.data(forKey: queueKey) else { return [] }
+        guard let encryptedData = userDefaults.data(forKey: queueKey) else { return .read([]) }
         guard let decrypted = QueueEncryption.decrypt(encryptedData),
             let events = JSONCoders.decode([QueuedEvent].self, from: decrypted)
-        else { return [] }
-        return events
+        else { return .read([]) }
+        return .read(events)
     }
 
     /// Persist the queue, encrypted. Returns false if it couldn't be saved: the queue is closed,
-    /// or there is no Keychain key.
+    /// it opened without reading what was saved, or there is no Keychain key.
     @discardableResult
     private func saveQueue() -> Bool {
-        guard isOpen else { return false }
+        guard isOpen, canSave else { return false }
         do {
             let data = try JSONCoders.encoder.encode(inFlight + events)
             guard let encrypted = QueueEncryption.encrypt(data) else { return false }
@@ -329,12 +345,26 @@ actor LuxAnalyticsQueue {
         saveQueue()
     }
 
+    /// Close the queue and forget this process's state, as a new launch finds it. For tests:
+    /// `shared` lives as long as the test process, and each test starts as a launch would.
+    func relaunchForTesting() {
+        events = []
+        inFlight = []
+        clearedInFlight = []
+        isOpen = false
+        canSave = false
+        isConfigured = false
+        maxSizeHard = LuxAnalyticsDefaults.maxQueueSizeHard
+        overflowStrategy = LuxAnalyticsDefaults.overflowStrategy
+        eventTTL = LuxAnalyticsDefaults.eventTTL
+        batchSizeCap = Int.max
+    }
+
     func clear() {
-        if !open() {
-            // The saved queue can't be read yet: delete it unread, so it can't come back at unlock.
-            userDefaults.removeObject(forKey: queueKey)
-            open()
-        }
+        // Delete the saved queue directly: it may be unreadable now (no key yet, or the Keychain
+        // fails for good) and so can't be rewritten, and it must not come back later.
+        userDefaults.removeObject(forKey: queueKey)
+        open()
         events.removeAll()
         clearedInFlight.formUnion(inFlight.map(\.event.id))
         inFlight.removeAll()
