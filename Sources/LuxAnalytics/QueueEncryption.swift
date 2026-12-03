@@ -94,11 +94,28 @@ enum QueueEncryption {
         return SymmetricKey(size: .bits256)
     }
 
+    /// What looking up the key found.
+    enum KeyLookup {
+        case key(SymmetricKey)
+        /// The Keychain refused because the device hasn't been unlocked since it started
+        /// (`errSecInteractionNotAllowed`): a later lookup can succeed.
+        case locked
+        /// The Keychain failed for another reason (a missing entitlement, a broken access
+        /// group): encryption isn't available in this process.
+        case unavailable
+    }
+
     /// Get or create the encryption key
     static func getOrCreateKey() -> SymmetricKey? {
-        state.withLock { state -> SymmetricKey? in
+        if case .key(let key) = lookUpKey() { return key }
+        return nil
+    }
+
+    /// Get or create the encryption key, saying why there is none.
+    static func lookUpKey() -> KeyLookup {
+        state.withLock { state -> KeyLookup in
             if let existing = state.key {
-                return existing
+                return .key(existing)
             }
             state.attempts += 1
 
@@ -108,7 +125,7 @@ enum QueueEncryption {
             if status == errSecSuccess, let keyData = storedKey {
                 let key = SymmetricKey(data: keyData)
                 state.key = key
-                return key
+                return .key(key)
             }
 
             // Generate a new key and store it. SecItemAdd never replaces an existing item.
@@ -116,11 +133,13 @@ enum QueueEncryption {
             let addStatus = state.keychain.addKey(newKey.withUnsafeBytes { Data($0) })
             if addStatus == errSecSuccess {
                 state.key = newKey
-                return newKey
+                return .key(newKey)
             }
 
-            // If we can't store the key, encryption is not available
-            return nil
+            // If we can't store the key, encryption is not available: for now, if either call was
+            // refused because the device hasn't been unlocked since it started; otherwise for good.
+            let locked = status == errSecInteractionNotAllowed || addStatus == errSecInteractionNotAllowed
+            return locked ? .locked : .unavailable
         }
     }
 

@@ -24,6 +24,10 @@ actor LuxAnalyticsQueue {
     /// nothing is sent.
     private var isOpen = false
 
+    /// Whether `configure` has set the limits. Until then `eventTTL` is the default, not the
+    /// app's, so opening the queue doesn't clean expired events: `configure` does.
+    private var isConfigured = false
+
     /// Events a flush has taken and the server hasn't answered for yet. They stay in the saved
     /// queue, ahead of `events`, until `finish`, `returnToFront` or `retry` settles them: a
     /// process that dies mid-send (terminate, an expired background task) loads them again at
@@ -65,7 +69,9 @@ actor LuxAnalyticsQueue {
         events = saved
         // configure() may have run while the queue was closed: drop saved events past their TTL
         // before the waiting ones join, so expired events never crowd out fresh ones.
-        cleanExpiredEvents()
+        if isConfigured {
+            cleanExpiredEvents()
+        }
         for queuedEvent in waiting {
             append(queuedEvent)
         }
@@ -77,11 +83,12 @@ actor LuxAnalyticsQueue {
 
     /// Apply the configuration's queue limits, and drop anything already past its TTL.
     func configure(maxSizeHard: Int, overflowStrategy: QueueOverflowStrategy, eventTTL: TimeInterval) {
-        open()
         batchSizeCap = Int.max
         self.maxSizeHard = max(1, maxSizeHard)
         self.overflowStrategy = overflowStrategy
         self.eventTTL = eventTTL
+        isConfigured = true
+        open()
         cleanExpiredEvents()
     }
 
@@ -196,11 +203,16 @@ actor LuxAnalyticsQueue {
     static let plaintextQueueKey = "com.luxardolabs.LuxAnalytics.eventQueue"
 
     /// The persisted queue, decrypted: empty if there is none, or if it can never be read (the
-    /// key that sealed it is gone). Nil while no key is available yet: before first unlock the
-    /// Keychain is locked, and UserDefaults, protected the same way, may read as empty, so the
-    /// key is asked for before an empty read is believed.
+    /// key that sealed it is gone, or the Keychain fails for good: the queue then works from
+    /// memory, unsaved). Nil while the Keychain is locked before first unlock: UserDefaults,
+    /// protected the same way, may read as empty then, so the key is asked for before an empty
+    /// read is believed.
     private func loadQueue() -> [QueuedEvent]? {
-        guard QueueEncryption.getOrCreateKey() != nil else { return nil }
+        switch QueueEncryption.lookUpKey() {
+        case .locked: return nil
+        case .unavailable: return []
+        case .key: break
+        }
         guard let encryptedData = userDefaults.data(forKey: queueKey) else { return [] }
         guard let decrypted = QueueEncryption.decrypt(encryptedData),
             let events = JSONCoders.decode([QueuedEvent].self, from: decrypted)

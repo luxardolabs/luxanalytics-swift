@@ -38,6 +38,27 @@ extension GlobalStateTests {
             #expect(calls.value == ["copy", "add"])
         }
 
+        /// With no key, the lookup says why: locked (a later lookup can succeed) when either call
+        /// was refused as before first unlock, unavailable (for good) otherwise.
+        @Test(arguments: [
+            (errSecInteractionNotAllowed, errSecInteractionNotAllowed, "locked"),
+            (errSecItemNotFound, errSecInteractionNotAllowed, "locked"),
+            (errSecInteractionNotAllowed, errSecDuplicateItem, "locked"),
+            (errSecMissingEntitlement, errSecMissingEntitlement, "unavailable"),
+            (errSecItemNotFound, errSecNotAvailable, "unavailable"),
+        ])
+        func aMissingKeySaysWhetherItIsLocked(copy: OSStatus, add: OSStatus, expected: String) {
+            QueueEncryption.useKeychain(
+                QueueEncryption.KeychainCalls(copyKey: { (copy, nil) }, addKey: { _ in add }, deleteKey: {}))
+            let found: String
+            switch QueueEncryption.lookUpKey() {
+            case .key: found = "key"
+            case .locked: found = "locked"
+            case .unavailable: found = "unavailable"
+            }
+            #expect(found == expected)
+        }
+
         /// deleteKey deletes through the Keychain exactly once, and the next call reads again.
         @Test func deleteKeyDeletesOnceThenReadsAgain() {
             let calls = CallLog()
