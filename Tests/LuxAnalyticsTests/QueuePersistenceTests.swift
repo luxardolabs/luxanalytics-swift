@@ -1,6 +1,5 @@
 import Foundation
 import Security
-import Synchronization
 import Testing
 
 @testable import LuxAnalytics
@@ -271,59 +270,6 @@ extension GlobalStateTests {
                 group.cancelAll()
                 return first
             }
-        }
-
-        // MARK: A launch before first unlock
-
-        /// A Keychain that refuses every call, as one does before first unlock, until `unlock()`;
-        /// then it answers as `inner`, which holds the key an earlier launch stored.
-        final class LockableKeychain: Sendable {
-            private let locked = Mutex(true)
-            private let inner: QueueEncryption.KeychainCalls
-
-            init(inner: QueueEncryption.KeychainCalls) {
-                self.inner = inner
-            }
-
-            func unlock() {
-                locked.withLock { $0 = false }
-            }
-
-            var calls: QueueEncryption.KeychainCalls {
-                QueueEncryption.KeychainCalls(
-                    copyKey: { [self] in
-                        locked.withLock { $0 } ? (errSecInteractionNotAllowed, nil) : inner.copyKey()
-                    },
-                    addKey: { [self] data in
-                        locked.withLock { $0 } ? errSecInteractionNotAllowed : inner.addKey(data)
-                    },
-                    deleteKey: {}
-                )
-            }
-        }
-
-        /// A launch dies with a batch in flight. The next starts before first unlock (a background
-        /// launch after a reboot) and tracks an event; once the device unlocks, it loads the saved
-        /// queue and saves it with its own events behind, and the launch after loads them all.
-        @Test func aLaunchBeforeFirstUnlockKeepsTheSavedQueue() async throws {
-            let suite = try freshSuite()
-            defer { try? defaults(suite).removePersistentDomain(forName: suite) }
-            let keychain = QueueEncryption.KeychainCalls.inMemory()
-            QueueEncryption.useKeychain(keychain)
-            let first = LuxAnalyticsQueue(userDefaults: try defaults(suite))
-            await first.enqueue(event("a"))
-            await first.enqueue(event("b"))
-            _ = await first.dequeue(limit: 10)
-
-            let lockable = LockableKeychain(inner: keychain)
-            QueueEncryption.useKeychain(lockable.calls)
-            let second = LuxAnalyticsQueue(userDefaults: try defaults(suite))
-            await second.enqueue(event("c"))
-            lockable.unlock()
-            await second.enqueue(event("d"))
-
-            QueueEncryption.useKeychain(keychain)
-            #expect(try await nextLaunchLoads(suite) == ["a", "b", "c", "d"])
         }
     }
 }

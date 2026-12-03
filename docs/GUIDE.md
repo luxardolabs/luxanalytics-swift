@@ -177,7 +177,7 @@ A retried event waits 2ⁿ seconds after its n-th failure (±25% jitter, at most
 - The queue is saved on the device, encrypted, so events survive app restarts (see [Privacy](PRIVACY.md#storage-on-the-device)).
 - Events older than `eventTTL` (default 7 days) are dropped before each flush and at initialization.
 - At `maxQueueSizeHard` events (default 10,000), `overflowStrategy` decides what goes: `.dropOldest` (default) removes the oldest events, `.dropNewest` rejects the new event, `.dropAll` empties the queue first. A batch on its way counts toward the limit. An event of it that is dropped isn't sent again if its send fails, but the send already on its way may still deliver it.
-- If the app launches before the device's first unlock (a background launch after a reboot), the saved queue can't be read yet. Events tracked meanwhile are kept in memory, and the saved queue joins them once the device unlocks.
+- If the app launches before the device's first unlock (a background launch after a reboot), the saved queue can't be read yet. Until the device unlocks, events tracked meanwhile wait in memory under the hard limit and nothing is sent. Once it unlocks, the saved events go first and the waiting ones follow. `clearQueue()` before the unlock deletes the saved queue unread.
 
 ### Background flushing
 

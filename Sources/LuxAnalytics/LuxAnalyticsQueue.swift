@@ -16,10 +16,13 @@ actor LuxAnalyticsQueue {
     private let queueKey = "com.luxardolabs.LuxAnalytics.eventQueue.v2"
     private let userDefaults: UserDefaults
 
-    /// In-memory cache of the queue. Read it through `events`, which loads the
-    /// persisted queue first.
-    private var queueCache: [QueuedEvent] = []
-    private var isLoaded = false
+    /// The pending events, in queue order. While the queue is closed they are only this
+    /// launch's, held in memory.
+    private var events: [QueuedEvent] = []
+
+    /// Whether the saved queue has been read (see `open()`). Until then nothing is saved and
+    /// nothing is sent.
+    private var isOpen = false
 
     /// Events a flush has taken and the server hasn't answered for yet. They stay in the saved
     /// queue, ahead of `events`, until `finish`, `returnToFront` or `retry` settles them: a
@@ -42,29 +45,36 @@ actor LuxAnalyticsQueue {
         self.userDefaults = userDefaults
     }
 
-    /// The queue, loading the persisted events on first use. Loading lazily (rather
-    /// than in a Task started from init) means an enqueue can never run before the
-    /// load and overwrite the previous session's events. While the saved queue can't be read
-    /// yet (no key: the Keychain is locked before first unlock), every access tries again,
-    /// and the saved events join the queue, ahead of this launch's, once it opens.
-    private var events: [QueuedEvent] {
-        get {
-            if !isLoaded, let saved = loadQueue() {
-                isLoaded = true
-                queueCache = saved + queueCache
-                // Versions before queue encryption kept the queue here in plaintext. It isn't
-                // migrated; delete it so unencrypted events don't stay on disk.
-                userDefaults.removeObject(forKey: Self.plaintextQueueKey)
-            }
-            return queueCache
+    /// Read the saved queue, once, before the first operation that needs it. Every operation
+    /// calls this first, so an enqueue can never save over the previous launch's events.
+    ///
+    /// While the saved queue can't be read yet (no key: the Keychain is locked before first
+    /// unlock), the queue stays closed: events tracked meanwhile wait in memory under the hard
+    /// limit, a flush takes nothing, and nothing is saved. The first operation that finds a key
+    /// opens it: the saved events load first, and the waiting ones follow as new enqueues.
+    /// - Returns: whether the queue is open.
+    @discardableResult
+    private func open() -> Bool {
+        guard !isOpen else { return true }
+        guard let saved = loadQueue() else { return false }
+        isOpen = true
+        // Versions before queue encryption kept the queue here in plaintext. It isn't
+        // migrated; delete it so unencrypted events don't stay on disk.
+        userDefaults.removeObject(forKey: Self.plaintextQueueKey)
+        let waiting = events
+        events = saved
+        for queuedEvent in waiting {
+            append(queuedEvent)
         }
-        set {
-            queueCache = newValue
+        if !waiting.isEmpty {
+            saveQueue()
         }
+        return true
     }
 
     /// Apply the configuration's queue limits, and drop anything already past its TTL.
     func configure(maxSizeHard: Int, overflowStrategy: QueueOverflowStrategy, eventTTL: TimeInterval) {
+        open()
         batchSizeCap = Int.max
         self.maxSizeHard = max(1, maxSizeHard)
         self.overflowStrategy = overflowStrategy
@@ -73,6 +83,7 @@ actor LuxAnalyticsQueue {
     }
 
     var queueSize: Int {
+        open()
         return events.count
     }
 
@@ -80,14 +91,20 @@ actor LuxAnalyticsQueue {
         enqueue(QueuedEvent(event: event))
     }
 
-    /// Append an event, applying the overflow strategy when the queue is at its hard limit.
+    /// Add an event and save the queue.
     private func enqueue(_ queuedEvent: QueuedEvent) {
+        open()
+        append(queuedEvent)
+        saveQueue()
+    }
+
+    /// Append an event, applying the overflow strategy when the queue is at its hard limit.
+    private func append(_ queuedEvent: QueuedEvent) {
         guard makeRoom() else {
             notifyDropped(1, reason: .dropNewest)
             return
         }
         events.append(queuedEvent)
-        saveQueue()
     }
 
     /// Take up to `limit` events that are ready to send, in queue order, and hold them in flight
@@ -97,6 +114,7 @@ actor LuxAnalyticsQueue {
     }
 
     func dequeue(limit: Int, now: Date) -> [QueuedEvent] {
+        guard open() else { return [] }
         cleanExpiredEvents(now: now)
         var eventsToSend: [QueuedEvent] = []
         var remaining: [QueuedEvent] = []
@@ -186,9 +204,11 @@ actor LuxAnalyticsQueue {
         return events
     }
 
-    /// Persist the queue, encrypted. Returns false if it couldn't be saved (no Keychain key).
+    /// Persist the queue, encrypted. Returns false if it couldn't be saved: the queue is closed,
+    /// or there is no Keychain key.
     @discardableResult
     private func saveQueue() -> Bool {
+        guard isOpen else { return false }
         do {
             let data = try JSONCoders.encoder.encode(inFlight + events)
             guard let encrypted = QueueEncryption.encrypt(data) else { return false }
@@ -203,6 +223,7 @@ actor LuxAnalyticsQueue {
     // MARK: - Public API
 
     func getQueueStats() -> QueueStats {
+        open()
         let now = Date()
         let queued = events
         let oldestEvent = queued.first
@@ -253,11 +274,7 @@ actor LuxAnalyticsQueue {
     /// back, under the hard limit, as a new enqueue would be.
     func retry(_ failed: [QueuedEvent]) {
         for queuedEvent in land(failed) {
-            guard makeRoom() else {
-                notifyDropped(1, reason: .dropNewest)
-                continue
-            }
-            events.append(queuedEvent)
+            append(queuedEvent)
         }
         saveQueue()
     }
@@ -297,6 +314,11 @@ actor LuxAnalyticsQueue {
     }
 
     func clear() {
+        if !open() {
+            // The saved queue can't be read yet: delete it unread, so it can't come back at unlock.
+            userDefaults.removeObject(forKey: queueKey)
+            open()
+        }
         events.removeAll()
         clearedInFlight.formUnion(inFlight.map(\.event.id))
         inFlight.removeAll()
