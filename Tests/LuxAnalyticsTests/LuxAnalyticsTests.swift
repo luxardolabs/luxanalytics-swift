@@ -368,7 +368,7 @@ extension GlobalStateTests {
             let now = Date()
             var backedOff = QueuedEvent(event: makeEvent("backed-off"))
             backedOff.recordFailedAttempt(at: now)
-            await LuxAnalyticsQueue.shared.enqueue(backedOff)
+            await LuxAnalyticsQueue.shared.retry([backedOff])
             await LuxAnalyticsQueue.shared.enqueue(makeEvent("ready"))
 
             let first = await LuxAnalyticsQueue.shared.dequeue(limit: 10, now: now)

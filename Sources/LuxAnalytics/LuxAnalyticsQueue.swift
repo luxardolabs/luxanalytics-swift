@@ -21,6 +21,12 @@ actor LuxAnalyticsQueue {
     private var queueCache: [QueuedEvent] = []
     private var isLoaded = false
 
+    /// Events a flush has taken and the server hasn't answered for yet. They stay in the saved
+    /// queue, ahead of `events`, until `finish`, `returnToFront` or `retry` settles them: a
+    /// process that dies mid-send (terminate, an expired background task) loads them again at
+    /// the next launch and resends them. The server dedupes on the event id.
+    private var inFlight: [QueuedEvent] = []
+
     /// Limits from the active configuration (see `configure(maxSizeHard:overflowStrategy:eventTTL:)`).
     private var maxSizeHard = LuxAnalyticsDefaults.maxQueueSizeHard
     private var overflowStrategy = LuxAnalyticsDefaults.overflowStrategy
@@ -70,7 +76,7 @@ actor LuxAnalyticsQueue {
     }
 
     /// Append an event, applying the overflow strategy when the queue is at its hard limit.
-    func enqueue(_ queuedEvent: QueuedEvent) {
+    private func enqueue(_ queuedEvent: QueuedEvent) {
         guard makeRoom() else {
             notifyDropped(1, reason: .dropNewest)
             return
@@ -79,8 +85,8 @@ actor LuxAnalyticsQueue {
         saveQueue()
     }
 
-    /// Dequeue up to `limit` events that are ready to send, in queue order.
-    /// Events still inside their retry backoff stay queued.
+    /// Take up to `limit` events that are ready to send, in queue order, and hold them in flight
+    /// until the server's answer settles them. Events still inside their retry backoff stay queued.
     func dequeue(limit: Int) -> [QueuedEvent] {
         dequeue(limit: limit, now: Date())
     }
@@ -98,6 +104,7 @@ actor LuxAnalyticsQueue {
         }
         if !eventsToSend.isEmpty {
             events = remaining
+            inFlight += eventsToSend
             saveQueue()
         }
         return eventsToSend
@@ -159,7 +166,7 @@ actor LuxAnalyticsQueue {
     @discardableResult
     private func saveQueue() -> Bool {
         do {
-            let data = try JSONCoders.encoder.encode(events)
+            let data = try JSONCoders.encoder.encode(inFlight + events)
             guard let encrypted = QueueEncryption.encrypt(data) else { return false }
             userDefaults.set(encrypted, forKey: queueKey)
             return true
@@ -212,10 +219,37 @@ actor LuxAnalyticsQueue {
         batchSizeCap = Int.max
     }
 
+    /// The server has answered for these events and they leave the queue: sent, or refused for good.
+    func finish(_ settled: [QueuedEvent]) {
+        land(settled)
+        saveQueue()
+    }
+
+    /// Requeue events after a failed attempt (`recordFailedAttempt` already applied), at the
+    /// back, under the hard limit, as a new enqueue would be.
+    func retry(_ failed: [QueuedEvent]) {
+        land(failed)
+        for queuedEvent in failed {
+            guard makeRoom() else {
+                notifyDropped(1, reason: .dropNewest)
+                continue
+            }
+            events.append(queuedEvent)
+        }
+        saveQueue()
+    }
+
+    /// Take these events out of flight.
+    private func land(_ settled: [QueuedEvent]) {
+        let ids = Set(settled.map(\.event.id))
+        inFlight.removeAll { ids.contains($0.event.id) }
+    }
+
     /// Put events back at the head of the queue, unchanged (a batch that was split or rate
     /// limited, not failed), then apply the hard limit: events tracked while the batch was out
     /// may have filled the queue.
     func returnToFront(_ returned: [QueuedEvent]) {
+        land(returned)
         events.insert(contentsOf: returned, at: 0)
         let excess = events.count - maxSizeHard
         if excess > 0 {
@@ -237,6 +271,7 @@ actor LuxAnalyticsQueue {
 
     func clear() {
         events.removeAll()
+        inFlight.removeAll()
         saveQueue()
         SecureLogger.log("Queue cleared", category: .queue, level: .info)
     }

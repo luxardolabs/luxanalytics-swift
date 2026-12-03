@@ -146,9 +146,7 @@ struct HostChecks {
         } catch {
             check(false, "entering the background flushes", "setup failed: \(error)")
         }
-        for queued in saved {
-            await queue.enqueue(queued)
-        }
+        await queue.returnToFront(saved)
     }
 
     private func firstFailure(in stream: AsyncStream<AnalyticsEventNotification>) async -> String? {

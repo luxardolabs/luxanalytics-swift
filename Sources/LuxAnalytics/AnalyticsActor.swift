@@ -91,6 +91,9 @@ actor AnalyticsActor {
             object: nil,
             queue: nil
         ) { _ in
+            // Best effort: the process may exit before this send ends. Nothing is lost if it
+            // does: every event is already saved, and a batch in flight stays saved until the
+            // server answers, so the next launch sends it.
             Task {
                 await LuxAnalytics.flush()
             }

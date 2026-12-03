@@ -239,7 +239,10 @@ public final class LuxAnalytics: Sendable {
 
 extension LuxAnalytics {
     private func sendBatch(_ events: [QueuedEvent]) async {
-        guard let config = await LuxAnalyticsStorage.shared.getConfiguration() else { return }
+        guard let config = await LuxAnalyticsStorage.shared.getConfiguration() else {
+            await LuxAnalyticsQueue.shared.returnToFront(events)
+            return
+        }
 
         do {
             let (payload, deflated) = try await preparePayload(events, config: config)
@@ -311,6 +314,7 @@ extension LuxAnalytics {
     ) async {
         switch Self.outcome(forStatus: statusCode) {
         case .sent:
+            await LuxAnalyticsQueue.shared.finish(events)
             await handleSent(events, config: config)
             await LuxAnalyticsQueue.shared.relaxBatchSizeCap()
         case .tooLarge where events.count > 1:
@@ -322,6 +326,7 @@ extension LuxAnalytics {
         case .tooLarge:
             // A single event over the limit can never be sent. It caused the cap, so the cap goes too.
             await LuxAnalyticsQueue.shared.resetBatchSizeCap()
+            await LuxAnalyticsQueue.shared.finish(events)
             let error = Self.serverError(statusCode: statusCode, body: body)
             await analyticsActor.debugLog("Event too large to send (413): \(error)")
             for queuedEvent in events {
@@ -347,6 +352,7 @@ extension LuxAnalytics {
             await handleRetryableFailure(events, error: error, cause: error, config: config)
         case .drop:
             // A retry would fail the same way, so the events are dropped.
+            await LuxAnalyticsQueue.shared.finish(events)
             let error = Self.serverError(statusCode: statusCode, body: body)
             await analyticsActor.debugLog("Client error: \(error)")
             for queuedEvent in events {
@@ -379,18 +385,21 @@ extension LuxAnalytics {
         for queuedEvent in events {
             await LuxAnalytics.notifyEventsFailed([queuedEvent.event], error: error)
         }
-        var abandoned: [AnalyticsEvent] = []
+        var abandoned: [QueuedEvent] = []
+        var retries: [QueuedEvent] = []
         for queuedEvent in events {
             guard queuedEvent.shouldRetry(maxRetries: config.maxRetryAttempts) else {
-                abandoned.append(queuedEvent.event)
+                abandoned.append(queuedEvent)
                 continue
             }
             var retry = queuedEvent
             retry.recordFailedAttempt()
-            await LuxAnalyticsQueue.shared.enqueue(retry)
+            retries.append(retry)
         }
+        await LuxAnalyticsQueue.shared.finish(abandoned)
+        await LuxAnalyticsQueue.shared.retry(retries)
         if !abandoned.isEmpty {
-            await LuxAnalytics.notifyEventsAbandoned(abandoned, lastError: error)
+            await LuxAnalytics.notifyEventsAbandoned(abandoned.map(\.event), lastError: error)
         }
         await LuxAnalyticsDiagnostics.shared.recordEventsFailed(count: events.count, error: cause)
         await LuxAnalyticsDiagnostics.shared.recordBatchFailed()

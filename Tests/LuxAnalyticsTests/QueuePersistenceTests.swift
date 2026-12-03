@@ -84,5 +84,93 @@ extension GlobalStateTests {
             #expect(await next.queueSize == 0)
             #expect(try defaults(suite).data(forKey: Self.queueKey) == saved)
         }
+
+        // MARK: A batch in flight
+
+        /// The names of the events the next launch loads from `suite`, in queue order.
+        private func nextLaunchLoads(_ suite: String) async throws -> [String] {
+            let next = LuxAnalyticsQueue(userDefaults: try defaults(suite))
+            // Ten minutes on: past any retry backoff, well inside the TTL.
+            return await next.dequeue(limit: 100, now: Date().addingTimeInterval(600)).map(\.event.name)
+        }
+
+        /// A queue on `suite` holding `names`, on an in-memory Keychain.
+        private func queue(_ suite: String, holding names: [String]) async throws -> LuxAnalyticsQueue {
+            QueueEncryption.useKeychain(.inMemory())
+            let queue = LuxAnalyticsQueue(userDefaults: try defaults(suite))
+            for name in names {
+                await queue.enqueue(event(name))
+            }
+            return queue
+        }
+
+        /// A flush takes a batch, and the process dies before the server answers (it was
+        /// terminated, or its background time ran out): the next launch still has the batch,
+        /// ahead of the events tracked after it was taken.
+        @Test func aBatchInFlightWhenTheProcessDiesLoadsAtTheNextLaunch() async throws {
+            let suite = try freshSuite()
+            defer { try? defaults(suite).removePersistentDomain(forName: suite) }
+            let queue = try await queue(suite, holding: ["a", "b"])
+            _ = await queue.dequeue(limit: 10)
+            await queue.enqueue(event("c"))
+            #expect(try await nextLaunchLoads(suite) == ["a", "b", "c"])
+        }
+
+        /// A batch the server answered for (sent, or refused for good) is gone from disk.
+        @Test func aFinishedBatchLeavesTheSavedQueue() async throws {
+            let suite = try freshSuite()
+            defer { try? defaults(suite).removePersistentDomain(forName: suite) }
+            let queue = try await queue(suite, holding: ["a", "b", "c"])
+            let batch = await queue.dequeue(limit: 2)
+            await queue.finish(batch)
+            #expect(try await nextLaunchLoads(suite) == ["c"])
+        }
+
+        /// A batch put back (split or rate limited) is saved once, where it was.
+        @Test func aReturnedBatchIsSavedOnceInItsPlace() async throws {
+            let suite = try freshSuite()
+            defer { try? defaults(suite).removePersistentDomain(forName: suite) }
+            let queue = try await queue(suite, holding: ["a", "b", "c"])
+            let batch = await queue.dequeue(limit: 2)
+            await queue.returnToFront(batch)
+            #expect(try await nextLaunchLoads(suite) == ["a", "b", "c"])
+        }
+
+        /// A failed batch requeued for retry is saved once, with its attempt counted.
+        @Test func aRetriedBatchIsSavedOnceWithItsAttempt() async throws {
+            let suite = try freshSuite()
+            defer { try? defaults(suite).removePersistentDomain(forName: suite) }
+            let queue = try await queue(suite, holding: ["a", "b"])
+            var failed = await queue.dequeue(limit: 1)
+            failed[0].recordFailedAttempt()
+            await queue.retry(failed)
+            let next = LuxAnalyticsQueue(userDefaults: try defaults(suite))
+            let loaded = await next.dequeue(limit: 100, now: Date().addingTimeInterval(600))
+            #expect(loaded.map(\.event.name) == ["b", "a"])
+            #expect(loaded.map(\.retryCount) == [0, 1])
+        }
+
+        /// The server's answer to a one-event batch, and what the next launch then loads:
+        /// delivered or refused for good, nothing; rate limited, the event as it was; a server
+        /// error, the event with its attempt counted. Never two copies.
+        @Test(arguments: [
+            (200, [Int]()), (400, []), (413, []), (429, [0]), (500, [1]),
+        ])
+        func theServersAnswerSettlesTheSavedBatch(status: Int, nextLaunchRetryCounts: [Int]) async throws {
+            let config = try LuxAnalyticsConfiguration(
+                dsn: "https://settle@test.example.com/api/v1/events/settle", autoFlushInterval: 3_600)
+            try await LuxAnalytics.initialize(with: config)
+            let analytics = await LuxAnalytics.shared
+            await LuxAnalyticsQueue.shared.clear()
+            await LuxAnalyticsQueue.shared.enqueue(event("answered"))
+            let batch = await LuxAnalyticsQueue.shared.dequeue(limit: 10)
+
+            await analytics.handleResponse(statusCode: status, body: Data(), events: batch, config: config)
+
+            let next = LuxAnalyticsQueue(userDefaults: .standard)
+            let loaded = await next.dequeue(limit: 100, now: Date().addingTimeInterval(600))
+            #expect(loaded.map(\.retryCount) == nextLaunchRetryCounts)
+            await LuxAnalyticsQueue.shared.clear()
+        }
     }
 }
