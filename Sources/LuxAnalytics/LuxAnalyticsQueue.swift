@@ -63,6 +63,9 @@ actor LuxAnalyticsQueue {
         userDefaults.removeObject(forKey: Self.plaintextQueueKey)
         let waiting = events
         events = saved
+        // configure() may have run while the queue was closed: drop saved events past their TTL
+        // before the waiting ones join, so expired events never crowd out fresh ones.
+        cleanExpiredEvents()
         for queuedEvent in waiting {
             append(queuedEvent)
         }
@@ -193,11 +196,12 @@ actor LuxAnalyticsQueue {
     static let plaintextQueueKey = "com.luxardolabs.LuxAnalytics.eventQueue"
 
     /// The persisted queue, decrypted: empty if there is none, or if it can never be read (the
-    /// key that sealed it is gone). Nil while no key is available yet: the Keychain is locked
-    /// before first unlock, and a later load can still read it.
+    /// key that sealed it is gone). Nil while no key is available yet: before first unlock the
+    /// Keychain is locked, and UserDefaults, protected the same way, may read as empty, so the
+    /// key is asked for before an empty read is believed.
     private func loadQueue() -> [QueuedEvent]? {
-        guard let encryptedData = userDefaults.data(forKey: queueKey) else { return [] }
         guard QueueEncryption.getOrCreateKey() != nil else { return nil }
+        guard let encryptedData = userDefaults.data(forKey: queueKey) else { return [] }
         guard let decrypted = QueueEncryption.decrypt(encryptedData),
             let events = JSONCoders.decode([QueuedEvent].self, from: decrypted)
         else { return [] }

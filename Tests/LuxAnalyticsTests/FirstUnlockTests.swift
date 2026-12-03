@@ -169,5 +169,70 @@ extension GlobalStateTests {
             _ = await queue.dequeue(limit: 10)
             #expect(QueueEncryption.keychainAttempts - before == 11)
         }
+
+        /// Whether the device has been unlocked since boot, shared by the locked stand-ins.
+        final class FirstUnlock: Sendable {
+            private let locked = Mutex(true)
+
+            var isLocked: Bool {
+                locked.withLock { $0 }
+            }
+
+            func unlock() {
+                locked.withLock { $0 = false }
+            }
+        }
+
+        /// UserDefaults as a launch before first unlock may read it: its file is protected until
+        /// first unlock too, so reads come back empty until then.
+        final class LockableDefaults: UserDefaults, @unchecked Sendable {
+            private let device: FirstUnlock
+
+            init?(suiteName: String, device: FirstUnlock) {
+                self.device = device
+                super.init(suiteName: suiteName)
+            }
+
+            override func data(forKey defaultName: String) -> Data? {
+                device.isLocked ? nil : super.data(forKey: defaultName)
+            }
+
+            override func object(forKey defaultName: String) -> Any? {
+                device.isLocked ? nil : super.object(forKey: defaultName)
+            }
+        }
+
+        /// Before first unlock, UserDefaults reads empty as well as the Keychain being locked:
+        /// the queue doesn't take the empty read for "nothing saved", and loses nothing.
+        @Test func aSavedQueueUserDefaultsCantReadYetIsKept() async throws {
+            let suite = try freshSuite()
+            defer { try? defaults(suite).removePersistentDomain(forName: suite) }
+            let (keychain, lockable) = try await lockedAfterSaving(suite, ["a", "b"])
+            let device = FirstUnlock()
+            let queue = LuxAnalyticsQueue(userDefaults: try #require(LockableDefaults(suiteName: suite, device: device)))
+            await queue.enqueue(event("c"))
+            lockable.unlock()
+            device.unlock()
+            await queue.enqueue(event("d"))
+
+            QueueEncryption.useKeychain(keychain)
+            #expect(try await nextLaunchLoads(suite) == ["a", "b", "c", "d"])
+        }
+
+        /// configure() runs before first unlock, and the saved queue has expired since: when the
+        /// queue opens, the expired events are dropped before the waiting ones join, so they
+        /// can't take the room fresh events need.
+        @Test func savedEventsPastTheirTTLAreDroppedWhenTheQueueOpens() async throws {
+            let suite = try freshSuite()
+            defer { try? defaults(suite).removePersistentDomain(forName: suite) }
+            let (_, lockable) = try await lockedAfterSaving(suite, ["a", "b", "c"], limit: 3)
+            try await Task.sleep(for: .milliseconds(200))
+            let queue = LuxAnalyticsQueue(userDefaults: try defaults(suite))
+            await queue.configure(maxSizeHard: 3, overflowStrategy: .dropNewest, eventTTL: 0.1)
+            await queue.enqueue(event("d"))
+            lockable.unlock()
+            await queue.enqueue(event("e"))
+            #expect(await queue.dequeue(limit: 100).map(\.event.name) == ["d", "e"])
+        }
     }
 }
