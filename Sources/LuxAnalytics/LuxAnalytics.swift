@@ -326,13 +326,13 @@ extension LuxAnalytics {
         case .tooLarge:
             // A single event over the limit can never be sent. It caused the cap, so the cap goes too.
             await LuxAnalyticsQueue.shared.resetBatchSizeCap()
-            await LuxAnalyticsQueue.shared.finish(events)
+            let refused = await LuxAnalyticsQueue.shared.finish(events)
             let error = Self.serverError(statusCode: statusCode, body: body)
             await analyticsActor.debugLog("Event too large to send (413): \(error)")
-            for queuedEvent in events {
+            for queuedEvent in refused {
                 await LuxAnalytics.notifyEventsFailed([queuedEvent.event], error: error)
             }
-            await LuxAnalyticsDiagnostics.shared.recordEventsFailed(count: events.count, error: error)
+            await LuxAnalyticsDiagnostics.shared.recordEventsFailed(count: refused.count, error: error)
             await LuxAnalyticsDiagnostics.shared.recordBatchFailed()
         case .rateLimited:
             // The server is up and asked us to slow down ("retry after the reset"). Put the
@@ -352,13 +352,13 @@ extension LuxAnalytics {
             await handleRetryableFailure(events, error: error, cause: error, config: config)
         case .drop:
             // A retry would fail the same way, so the events are dropped.
-            await LuxAnalyticsQueue.shared.finish(events)
+            let refused = await LuxAnalyticsQueue.shared.finish(events)
             let error = Self.serverError(statusCode: statusCode, body: body)
             await analyticsActor.debugLog("Client error: \(error)")
-            for queuedEvent in events {
+            for queuedEvent in refused {
                 await LuxAnalytics.notifyEventsFailed([queuedEvent.event], error: error)
             }
-            await LuxAnalyticsDiagnostics.shared.recordEventsFailed(count: events.count, error: error)
+            await LuxAnalyticsDiagnostics.shared.recordEventsFailed(count: refused.count, error: error)
             await LuxAnalyticsDiagnostics.shared.recordBatchFailed()
         }
     }
@@ -396,10 +396,11 @@ extension LuxAnalytics {
             retry.recordFailedAttempt()
             retries.append(retry)
         }
-        await LuxAnalyticsQueue.shared.finish(abandoned)
+        // An event already removed while in flight (overflow, clear()) was reported then.
+        let gone = await LuxAnalyticsQueue.shared.finish(abandoned)
         await LuxAnalyticsQueue.shared.retry(retries)
-        if !abandoned.isEmpty {
-            await LuxAnalytics.notifyEventsAbandoned(abandoned.map(\.event), lastError: error)
+        if !gone.isEmpty {
+            await LuxAnalytics.notifyEventsAbandoned(gone.map(\.event), lastError: error)
         }
         await LuxAnalyticsDiagnostics.shared.recordEventsFailed(count: events.count, error: cause)
         await LuxAnalyticsDiagnostics.shared.recordBatchFailed()

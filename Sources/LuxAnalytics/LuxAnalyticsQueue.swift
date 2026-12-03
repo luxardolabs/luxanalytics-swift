@@ -80,6 +80,7 @@ actor LuxAnalyticsQueue {
         // before the waiting ones join, so expired events never crowd out fresh ones.
         if isConfigured {
             cleanExpiredEvents()
+            applyHardLimit()
         }
         for queuedEvent in waiting {
             append(queuedEvent)
@@ -99,6 +100,27 @@ actor LuxAnalyticsQueue {
         isConfigured = true
         open()
         cleanExpiredEvents()
+        applyHardLimit()
+    }
+
+    /// Bring the pending events under the hard limit by the overflow strategy: a saved queue
+    /// written under a higher limit (an earlier version of the app) loads over it.
+    private func applyHardLimit() {
+        let excess = min(savedCount - maxSizeHard, events.count)
+        guard excess > 0 else { return }
+        switch overflowStrategy {
+        case .dropOldest:
+            events.removeFirst(excess)
+            notifyDropped(excess, reason: .dropOldest)
+        case .dropNewest:
+            events.removeLast(excess)
+            notifyDropped(excess, reason: .dropNewest)
+        case .dropAll:
+            let count = events.count
+            events.removeAll()
+            notifyDropped(count, reason: .dropAll)
+        }
+        saveQueue()
     }
 
     var queueSize: Int {
@@ -296,10 +318,14 @@ actor LuxAnalyticsQueue {
         batchSizeCap = Int.max
     }
 
-    /// The server has answered for these events and they leave the queue: sent, or refused for good.
-    func finish(_ settled: [QueuedEvent]) {
-        land(settled)
+    /// The server has answered for these events and they leave the queue: sent, or refused for
+    /// good. Returns the ones that were still queued: an event the overflow strategy or
+    /// `clear()` already removed while it was in flight has been reported, and is left out.
+    @discardableResult
+    func finish(_ settled: [QueuedEvent]) -> [QueuedEvent] {
+        let kept = land(settled)
         saveQueue()
+        return kept
     }
 
     /// Requeue events after a failed attempt (`recordFailedAttempt` already applied), at the
