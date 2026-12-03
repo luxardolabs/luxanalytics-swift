@@ -27,6 +27,10 @@ actor LuxAnalyticsQueue {
     /// the next launch and resends them. The server dedupes on the event id.
     private var inFlight: [QueuedEvent] = []
 
+    /// Ids of in-flight events that `clear()` removed. The server's answer for them may still
+    /// come; when it does, they are settled without coming back into the queue.
+    private var clearedInFlight: Set<String> = []
+
     /// Limits from the active configuration (see `configure(maxSizeHard:overflowStrategy:eventTTL:)`).
     private var maxSizeHard = LuxAnalyticsDefaults.maxQueueSizeHard
     private var overflowStrategy = LuxAnalyticsDefaults.overflowStrategy
@@ -123,25 +127,36 @@ actor LuxAnalyticsQueue {
         Task { await LuxAnalytics.notifyEventsExpired(expiredEvents) }
     }
 
-    /// Make room for one more event under the hard limit.
-    /// - Returns: false when the strategy is `.dropNewest` and the new event should be dropped.
+    /// The events the saved queue holds: pending and in flight. The hard limit applies to it.
+    private var savedCount: Int {
+        inFlight.count + events.count
+    }
+
+    /// Make room for one more event under the hard limit. Only pending events are dropped: an
+    /// in-flight batch is settled by the server's answer.
+    /// - Returns: false when the new event should be dropped: the strategy is `.dropNewest`, or
+    ///   in-flight batches alone fill the limit.
     private func makeRoom() -> Bool {
-        guard events.count >= maxSizeHard else { return true }
+        guard savedCount >= maxSizeHard else { return true }
         SecureLogger.log(
             "Queue at its limit (\(maxSizeHard) events), applying \(overflowStrategy)", category: .queue, level: .warning)
         switch overflowStrategy {
         case .dropNewest:
             return false
         case .dropOldest:
-            let toRemove = events.count - maxSizeHard + 1
-            events.removeFirst(toRemove)
-            notifyDropped(toRemove, reason: .dropOldest)
+            let toRemove = min(savedCount - maxSizeHard + 1, events.count)
+            if toRemove > 0 {
+                events.removeFirst(toRemove)
+                notifyDropped(toRemove, reason: .dropOldest)
+            }
         case .dropAll:
             let toRemove = events.count
-            events.removeAll()
-            notifyDropped(toRemove, reason: .dropAll)
+            if toRemove > 0 {
+                events.removeAll()
+                notifyDropped(toRemove, reason: .dropAll)
+            }
         }
-        return true
+        return savedCount < maxSizeHard
     }
 
     private func notifyDropped(_ count: Int, reason: QueueOverflowStrategy) {
@@ -228,8 +243,7 @@ actor LuxAnalyticsQueue {
     /// Requeue events after a failed attempt (`recordFailedAttempt` already applied), at the
     /// back, under the hard limit, as a new enqueue would be.
     func retry(_ failed: [QueuedEvent]) {
-        land(failed)
-        for queuedEvent in failed {
+        for queuedEvent in land(failed) {
             guard makeRoom() else {
                 notifyDropped(1, reason: .dropNewest)
                 continue
@@ -239,19 +253,23 @@ actor LuxAnalyticsQueue {
         saveQueue()
     }
 
-    /// Take these events out of flight.
-    private func land(_ settled: [QueuedEvent]) {
+    /// Take these events out of flight. Returns the ones that may come back into the queue:
+    /// all of them, less any that `clear()` removed while they were in flight.
+    @discardableResult
+    private func land(_ settled: [QueuedEvent]) -> [QueuedEvent] {
         let ids = Set(settled.map(\.event.id))
         inFlight.removeAll { ids.contains($0.event.id) }
+        let kept = settled.filter { !clearedInFlight.contains($0.event.id) }
+        clearedInFlight.subtract(ids)
+        return kept
     }
 
     /// Put events back at the head of the queue, unchanged (a batch that was split or rate
     /// limited, not failed), then apply the hard limit: events tracked while the batch was out
     /// may have filled the queue.
     func returnToFront(_ returned: [QueuedEvent]) {
-        land(returned)
-        events.insert(contentsOf: returned, at: 0)
-        let excess = events.count - maxSizeHard
+        events.insert(contentsOf: land(returned), at: 0)
+        let excess = min(savedCount - maxSizeHard, events.count)
         if excess > 0 {
             switch overflowStrategy {
             case .dropOldest:
@@ -271,6 +289,7 @@ actor LuxAnalyticsQueue {
 
     func clear() {
         events.removeAll()
+        clearedInFlight.formUnion(inFlight.map(\.event.id))
         inFlight.removeAll()
         saveQueue()
         SecureLogger.log("Queue cleared", category: .queue, level: .info)

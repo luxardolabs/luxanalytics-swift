@@ -172,5 +172,45 @@ extension GlobalStateTests {
             #expect(loaded.map(\.retryCount) == nextLaunchRetryCounts)
             await LuxAnalyticsQueue.shared.clear()
         }
+
+        /// The user opts out and the queue is cleared while a batch is on its way. Whatever the
+        /// server then answers, the cleared events stay gone, in memory and on disk.
+        @Test(arguments: [200, 400, 413, 429, 500])
+        func aBatchClearedInFlightStaysGoneWhateverTheAnswer(status: Int) async throws {
+            let config = try LuxAnalyticsConfiguration(
+                dsn: "https://cleared@test.example.com/api/v1/events/cleared", autoFlushInterval: 3_600)
+            try await LuxAnalytics.initialize(with: config)
+            let analytics = await LuxAnalytics.shared
+            await LuxAnalyticsQueue.shared.clear()
+            await LuxAnalyticsQueue.shared.enqueue(event("before-opt-out"))
+            let batch = await LuxAnalyticsQueue.shared.dequeue(limit: 10)
+            await AnalyticsSettings.shared.setEnabled(false)
+            await LuxAnalytics.clearQueue()
+
+            await analytics.handleResponse(statusCode: status, body: Data(), events: batch, config: config)
+
+            #expect(await LuxAnalyticsQueue.shared.queueSize == 0)
+            let next = LuxAnalyticsQueue(userDefaults: .standard)
+            #expect(await next.queueSize == 0)
+            await AnalyticsSettings.shared.setEnabled(true)
+        }
+
+        /// Batches in flight count toward the hard limit: with three taken and the queue filled
+        /// again, the saved queue still holds at most the limit, and keeps the batches in flight.
+        @Test(arguments: [QueueOverflowStrategy.dropNewest, .dropOldest, .dropAll])
+        func batchesInFlightCountTowardTheHardLimit(strategy: QueueOverflowStrategy) async throws {
+            let suite = try freshSuite()
+            defer { try? defaults(suite).removePersistentDomain(forName: suite) }
+            let queue = try await queue(suite, holding: [])
+            await queue.configure(maxSizeHard: 3, overflowStrategy: strategy, eventTTL: 86_400)
+            for round in 0..<3 {
+                for index in 0..<3 {
+                    await queue.enqueue(event("r\(round)e\(index)"))
+                }
+                _ = await queue.dequeue(limit: 3)
+            }
+            let loaded = try await nextLaunchLoads(suite)
+            #expect(loaded == ["r0e0", "r0e1", "r0e2"])
+        }
     }
 }
