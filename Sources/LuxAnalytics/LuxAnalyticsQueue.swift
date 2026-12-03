@@ -276,10 +276,12 @@ actor LuxAnalyticsQueue {
 
     // MARK: - Public API
 
+    /// Stats over the saved queue: pending events and any batch on its way, as the hard limit
+    /// counts them.
     func getQueueStats() -> QueueStats {
         open()
         let now = Date()
-        let queued = events
+        let queued = inFlight + events
         let oldestEvent = queued.first
         let newestEvent = queued.last
         let oldestEventAge = oldestEvent.map { now.timeIntervalSince($0.queuedAt) }
@@ -335,6 +337,12 @@ actor LuxAnalyticsQueue {
             append(queuedEvent)
         }
         saveQueue()
+    }
+
+    /// The events of a batch in flight that are still queued: not removed by the overflow
+    /// strategy or `clear()` while they were in flight, which reported them then.
+    func stillQueued(_ batch: [QueuedEvent]) -> [QueuedEvent] {
+        batch.filter { !clearedInFlight.contains($0.event.id) }
     }
 
     /// Take these events out of flight. Returns the ones that may come back into the queue:

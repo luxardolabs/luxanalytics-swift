@@ -340,11 +340,12 @@ extension LuxAnalytics {
             // spends the retry budget nor trips the breaker. Retry-After (above) holds flushes.
             let error = Self.serverError(statusCode: statusCode, body: body)
             await analyticsActor.debugLog("Rate limited: \(error)")
-            for queuedEvent in events {
+            let queued = await LuxAnalyticsQueue.shared.stillQueued(events)
+            for queuedEvent in queued {
                 await LuxAnalytics.notifyEventsFailed([queuedEvent.event], error: error)
             }
             await LuxAnalyticsQueue.shared.returnToFront(events)
-            await LuxAnalyticsDiagnostics.shared.recordEventsFailed(count: events.count, error: error)
+            await LuxAnalyticsDiagnostics.shared.recordEventsFailed(count: queued.count, error: error)
             await LuxAnalyticsDiagnostics.shared.recordBatchFailed()
         case .retry:
             let error = Self.serverError(statusCode: statusCode, body: body)
@@ -382,7 +383,9 @@ extension LuxAnalytics {
         config: LuxAnalyticsConfiguration,
     ) async {
         await GlobalCircuitBreaker.shared.recordFailure(for: config.apiURL)
-        for queuedEvent in events {
+        // An event removed while in flight (overflow, clear()) was reported then.
+        let queued = await LuxAnalyticsQueue.shared.stillQueued(events)
+        for queuedEvent in queued {
             await LuxAnalytics.notifyEventsFailed([queuedEvent.event], error: error)
         }
         var abandoned: [QueuedEvent] = []
@@ -396,13 +399,12 @@ extension LuxAnalytics {
             retry.recordFailedAttempt()
             retries.append(retry)
         }
-        // An event already removed while in flight (overflow, clear()) was reported then.
         let gone = await LuxAnalyticsQueue.shared.finish(abandoned)
         await LuxAnalyticsQueue.shared.retry(retries)
         if !gone.isEmpty {
             await LuxAnalytics.notifyEventsAbandoned(gone.map(\.event), lastError: error)
         }
-        await LuxAnalyticsDiagnostics.shared.recordEventsFailed(count: events.count, error: cause)
+        await LuxAnalyticsDiagnostics.shared.recordEventsFailed(count: queued.count, error: cause)
         await LuxAnalyticsDiagnostics.shared.recordBatchFailed()
     }
 

@@ -221,6 +221,7 @@ public struct LuxAnalyticsMetrics : Codable, Sendable {
 }
 ```
 
+- `totalEvents`, the ages and `totalSizeBytes` cover the saved queue: pending events and any batch on its way, as the hard limit counts them.
 - `retryingEvents` counts queued events that have failed at least once.
 - Network and performance stats count since launch, or since `resetDiagnostics()`. Averages cover the last 100 samples.
 - `averagePayloadSize` is the uncompressed JSON size; `compressionRatio` is compressed size over original size, averaged over compressed batches only (1.0 if none).
