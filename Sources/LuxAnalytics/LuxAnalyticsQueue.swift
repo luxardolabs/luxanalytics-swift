@@ -47,10 +47,18 @@ actor LuxAnalyticsQueue {
     private var overflowStrategy = LuxAnalyticsDefaults.overflowStrategy
     private var eventTTL = LuxAnalyticsDefaults.eventTTL
 
+    /// How long a change waits before the queue is written, so a burst of changes is written
+    /// once. `saveNow()` writes at once.
+    private var saveDelay: Duration
+
+    /// The write a change scheduled, until it runs.
+    private var pendingSave: Task<Void, Never>?
+
     /// The SDK uses `shared`. Tests build their own, on their own UserDefaults, to check how a
     /// queue saved by an earlier launch is loaded.
-    init(userDefaults: UserDefaults = .standard) {
+    init(userDefaults: UserDefaults = .standard, saveDelay: Duration = .seconds(1)) {
         self.userDefaults = userDefaults
+        self.saveDelay = saveDelay
     }
 
     /// Read the saved queue, once, before the first operation that needs it. Every operation
@@ -260,10 +268,46 @@ actor LuxAnalyticsQueue {
         return .read(events)
     }
 
+    /// Save the queue after `saveDelay`, once for every change made meanwhile. Writing the whole
+    /// encrypted queue on every change costs as much as the queue is long; a crash before the
+    /// write loses only what changed since the last one (tracked events; a batch whose send or
+    /// answer wasn't written is sent again, and the server drops what it already has).
+    private func saveQueue() {
+        guard saveDelay > .zero else {
+            writeQueue()
+            return
+        }
+        guard pendingSave == nil else { return }
+        let delay = saveDelay
+        pendingSave = Task { [weak self] in
+            do {
+                try await Task.sleep(for: delay)
+            } catch {
+                return
+            }
+            await self?.writePendingSave()
+        }
+    }
+
+    /// Write the queue now, with any save still waiting. The SDK calls it when the app enters
+    /// the background, gets a memory warning or terminates: the process may not live out the
+    /// delay.
+    func saveNow() {
+        pendingSave?.cancel()
+        pendingSave = nil
+        writeQueue()
+    }
+
+    private func writePendingSave() {
+        guard pendingSave != nil else { return }
+        pendingSave = nil
+        writeQueue()
+    }
+
     /// Persist the queue, encrypted. Returns false if it couldn't be saved: the queue is closed,
     /// it opened without reading what was saved, or there is no Keychain key.
     @discardableResult
-    private func saveQueue() -> Bool {
+    private func writeQueue() -> Bool {
         guard isOpen, canSave else { return false }
         do {
             let data = try JSONCoders.encoder.encode(inFlight + events)
@@ -274,34 +318,6 @@ actor LuxAnalyticsQueue {
             SecureLogger.log("Failed to save queue: \(error)", category: .queue, level: .error)
             return false
         }
-    }
-
-    // MARK: - Public API
-
-    /// Stats over the saved queue: pending events and any batch on its way, as the hard limit
-    /// counts them.
-    func getQueueStats() -> QueueStats {
-        open()
-        let now = Date()
-        let queued = inFlight + events
-        // Queue order isn't age order: a batch in flight can be newer than events held back by
-        // their retry backoff, and a retried event goes to the back.
-        let queuedTimes = queued.map(\.queuedAt)
-        let oldestEventAge = queuedTimes.min().map { now.timeIntervalSince($0) }
-        let newestEventAge = queuedTimes.max().map { now.timeIntervalSince($0) }
-
-        // Calculate total size
-        let totalSizeBytes = queued.reduce(0) { total, event in
-            total + (JSONCoders.encode(event)?.count ?? 0)
-        }
-
-        return QueueStats(
-            totalEvents: queued.count,
-            totalSizeBytes: totalSizeBytes,
-            oldestEventAge: oldestEventAge,
-            newestEventAge: newestEventAge,
-            retryingEvents: queued.filter { $0.retryCount > 0 }.count
-        )
     }
 
     /// The most events one flush may take, lowered after a 413 so batches fit the server's
@@ -383,8 +399,12 @@ actor LuxAnalyticsQueue {
     }
 
     /// Close the queue and forget this process's state, as a new launch finds it. For tests:
-    /// `shared` lives as long as the test process, and each test starts as a launch would.
-    func relaunchForTesting() {
+    /// `shared` lives as long as the test process, and each test starts as a launch would,
+    /// saving after `saveDelay` (at once by default, so a test can read what was saved).
+    func relaunchForTesting(saveDelay: Duration = .zero) {
+        pendingSave?.cancel()
+        pendingSave = nil
+        self.saveDelay = saveDelay
         events = []
         inFlight = []
         clearedInFlight = []
@@ -407,5 +427,35 @@ actor LuxAnalyticsQueue {
         inFlight.removeAll()
         saveQueue()
         SecureLogger.log("Queue cleared", category: .queue, level: .info)
+    }
+}
+
+// MARK: - Stats
+
+extension LuxAnalyticsQueue {
+    /// Stats over the saved queue: pending events and any batch on its way, as the hard limit
+    /// counts them.
+    func getQueueStats() -> QueueStats {
+        open()
+        let now = Date()
+        let queued = inFlight + events
+        // Queue order isn't age order: a batch in flight can be newer than events held back by
+        // their retry backoff, and a retried event goes to the back.
+        let queuedTimes = queued.map(\.queuedAt)
+        let oldestEventAge = queuedTimes.min().map { now.timeIntervalSince($0) }
+        let newestEventAge = queuedTimes.max().map { now.timeIntervalSince($0) }
+
+        // Calculate total size
+        let totalSizeBytes = queued.reduce(0) { total, event in
+            total + (JSONCoders.encode(event)?.count ?? 0)
+        }
+
+        return QueueStats(
+            totalEvents: queued.count,
+            totalSizeBytes: totalSizeBytes,
+            oldestEventAge: oldestEventAge,
+            newestEventAge: newestEventAge,
+            retryingEvents: queued.filter { $0.retryCount > 0 }.count
+        )
     }
 }

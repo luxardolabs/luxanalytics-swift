@@ -43,7 +43,7 @@ extension GlobalStateTests {
             try emptySuite()
             defer { try? emptySuite() }
             QueueEncryption.useKeychain(.inMemory())
-            let queue = LuxAnalyticsQueue(userDefaults: try defaults())
+            let queue = LuxAnalyticsQueue(userDefaults: try defaults(), saveDelay: .zero)
             await queue.configure(maxSizeHard: 100, overflowStrategy: .dropOldest, eventTTL: 86_400)
 
             await queue.enqueue(event("a"))

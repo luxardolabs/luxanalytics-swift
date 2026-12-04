@@ -112,7 +112,7 @@ extension GlobalStateTests {
             }
 
             static func launch(hardLimit: Int, strategy: QueueOverflowStrategy) async throws -> LuxAnalyticsQueue {
-                let queue = LuxAnalyticsQueue(userDefaults: try QueueAccountingTests.defaults())
+                let queue = LuxAnalyticsQueue(userDefaults: try QueueAccountingTests.defaults(), saveDelay: .zero)
                 await queue.configure(maxSizeHard: hardLimit, overflowStrategy: strategy, eventTTL: 40)
                 return queue
             }

@@ -27,7 +27,7 @@ extension GlobalStateTests {
 
         /// The names of the events the next launch loads from `suite`, in queue order.
         private func nextLaunchLoads(_ suite: String) async throws -> [String] {
-            let next = LuxAnalyticsQueue(userDefaults: try defaults(suite))
+            let next = LuxAnalyticsQueue(userDefaults: try defaults(suite), saveDelay: .zero)
             return await next.dequeue(limit: 100, now: Date().addingTimeInterval(600)).map(\.event.name)
         }
 
@@ -66,14 +66,14 @@ extension GlobalStateTests {
             defer { try? defaults(suite).removePersistentDomain(forName: suite) }
             let keychain = QueueEncryption.KeychainCalls.inMemory()
             QueueEncryption.useKeychain(keychain)
-            let first = LuxAnalyticsQueue(userDefaults: try defaults(suite))
+            let first = LuxAnalyticsQueue(userDefaults: try defaults(suite), saveDelay: .zero)
             await first.enqueue(event("a"))
             await first.enqueue(event("b"))
             _ = await first.dequeue(limit: 10)
 
             let lockable = LockableKeychain(inner: keychain)
             QueueEncryption.useKeychain(lockable.calls)
-            let second = LuxAnalyticsQueue(userDefaults: try defaults(suite))
+            let second = LuxAnalyticsQueue(userDefaults: try defaults(suite), saveDelay: .zero)
             await second.enqueue(event("c"))
             lockable.unlock()
             await second.enqueue(event("d"))
@@ -90,7 +90,7 @@ extension GlobalStateTests {
         {
             let keychain = QueueEncryption.KeychainCalls.inMemory()
             QueueEncryption.useKeychain(keychain)
-            let earlier = LuxAnalyticsQueue(userDefaults: try defaults(suite))
+            let earlier = LuxAnalyticsQueue(userDefaults: try defaults(suite), saveDelay: .zero)
             await earlier.configure(maxSizeHard: limit, overflowStrategy: .dropNewest, eventTTL: 86_400)
             for name in names {
                 await earlier.enqueue(event(name))
@@ -106,7 +106,7 @@ extension GlobalStateTests {
             let suite = try freshSuite()
             defer { try? defaults(suite).removePersistentDomain(forName: suite) }
             let (keychain, lockable) = try await lockedAfterSaving(suite, ["a", "b"])
-            let queue = LuxAnalyticsQueue(userDefaults: try defaults(suite))
+            let queue = LuxAnalyticsQueue(userDefaults: try defaults(suite), saveDelay: .zero)
             await queue.enqueue(event("c"))
             await queue.clear()
             lockable.unlock()
@@ -127,7 +127,7 @@ extension GlobalStateTests {
             let suite = try freshSuite()
             defer { try? defaults(suite).removePersistentDomain(forName: suite) }
             let (keychain, lockable) = try await lockedAfterSaving(suite, ["a", "b", "c"], limit: 3)
-            let queue = LuxAnalyticsQueue(userDefaults: try defaults(suite))
+            let queue = LuxAnalyticsQueue(userDefaults: try defaults(suite), saveDelay: .zero)
             await queue.configure(maxSizeHard: 3, overflowStrategy: strategy, eventTTL: 86_400)
             for name in ["d", "e", "f"] {
                 await queue.enqueue(event(name))
@@ -145,7 +145,7 @@ extension GlobalStateTests {
             let suite = try freshSuite()
             defer { try? defaults(suite).removePersistentDomain(forName: suite) }
             let (keychain, lockable) = try await lockedAfterSaving(suite, ["a", "b"])
-            let queue = LuxAnalyticsQueue(userDefaults: try defaults(suite))
+            let queue = LuxAnalyticsQueue(userDefaults: try defaults(suite), saveDelay: .zero)
             await queue.enqueue(event("c"))
             #expect(await queue.dequeue(limit: 10).isEmpty)
             lockable.unlock()
@@ -161,7 +161,7 @@ extension GlobalStateTests {
             let suite = try freshSuite()
             defer { try? defaults(suite).removePersistentDomain(forName: suite) }
             _ = try await lockedAfterSaving(suite, ["a"])
-            let queue = LuxAnalyticsQueue(userDefaults: try defaults(suite))
+            let queue = LuxAnalyticsQueue(userDefaults: try defaults(suite), saveDelay: .zero)
             let before = QueueEncryption.keychainAttempts
             for index in 0..<10 {
                 await queue.enqueue(event("e\(index)"))
@@ -209,7 +209,7 @@ extension GlobalStateTests {
             defer { try? defaults(suite).removePersistentDomain(forName: suite) }
             let (keychain, lockable) = try await lockedAfterSaving(suite, ["a", "b"])
             let device = FirstUnlock()
-            let queue = LuxAnalyticsQueue(userDefaults: try #require(LockableDefaults(suiteName: suite, device: device)))
+            let queue = LuxAnalyticsQueue(userDefaults: try #require(LockableDefaults(suiteName: suite, device: device)), saveDelay: .zero)
             await queue.enqueue(event("c"))
             lockable.unlock()
             device.unlock()
@@ -227,7 +227,7 @@ extension GlobalStateTests {
             defer { try? defaults(suite).removePersistentDomain(forName: suite) }
             let (_, lockable) = try await lockedAfterSaving(suite, ["a", "b", "c"], limit: 3)
             try await Task.sleep(for: .milliseconds(200))
-            let queue = LuxAnalyticsQueue(userDefaults: try defaults(suite))
+            let queue = LuxAnalyticsQueue(userDefaults: try defaults(suite), saveDelay: .zero)
             await queue.configure(maxSizeHard: 3, overflowStrategy: .dropNewest, eventTTL: 0.1)
             await queue.enqueue(event("d"))
             lockable.unlock()

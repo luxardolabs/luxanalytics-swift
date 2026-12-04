@@ -91,10 +91,11 @@ actor AnalyticsActor {
             object: nil,
             queue: nil
         ) { _ in
-            // Best effort: the process may exit before this send ends. Nothing is lost if it
-            // does: every event is already saved, and a batch in flight stays saved until the
+            // Best effort: the process may exit before this ends. Save first, so events waiting
+            // for the coalesced save are written; a batch in flight stays saved until the
             // server answers, so the next launch sends it.
             Task {
+                await LuxAnalyticsQueue.shared.saveNow()
                 await LuxAnalytics.flush()
             }
         }
@@ -132,6 +133,10 @@ actor AnalyticsActor {
 
     private func handleMemoryWarning() async {
         debugLog("Received memory warning")
+
+        // A memory warning can precede the app being killed: write what the coalesced save
+        // hasn't yet.
+        await LuxAnalyticsQueue.shared.saveNow()
 
         // Get current queue stats
         let stats = await LuxAnalyticsQueue.shared.getQueueStats()
@@ -177,13 +182,20 @@ actor AnalyticsActor {
         await BackgroundTaskManager.shared.runBackgroundTask { [weak self] in
             guard let self = self else { return }
 
-            // Flush events
+            // A suspended app can be killed without notice: write what the coalesced save
+            // hasn't yet, before the flush.
+            await LuxAnalyticsQueue.shared.saveNow()
+
+            // Flush events, then write how the server answered before the app is suspended
             await LuxAnalytics.flush()
+            await LuxAnalyticsQueue.shared.saveNow()
             await self.debugLog("Background flush completed")
         }
         #else
         // On non-iOS platforms, just flush immediately
+        await LuxAnalyticsQueue.shared.saveNow()
         await LuxAnalytics.flush()
+        await LuxAnalyticsQueue.shared.saveNow()
         #endif
     }
 

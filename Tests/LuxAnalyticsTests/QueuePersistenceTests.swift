@@ -59,12 +59,12 @@ extension GlobalStateTests {
             defer { try? defaults(suite).removePersistentDomain(forName: suite) }
             let keychain = QueueEncryption.KeychainCalls.inMemory()
             QueueEncryption.useKeychain(keychain)
-            let earlier = LuxAnalyticsQueue(userDefaults: try defaults(suite))
+            let earlier = LuxAnalyticsQueue(userDefaults: try defaults(suite), saveDelay: .zero)
             await earlier.enqueue(event("saved-1"))
             await earlier.enqueue(event("saved-2"))
 
             QueueEncryption.useKeychain(keychain)  // the next launch: same Keychain, nothing cached
-            let next = LuxAnalyticsQueue(userDefaults: try defaults(suite))
+            let next = LuxAnalyticsQueue(userDefaults: try defaults(suite), saveDelay: .zero)
             #expect(await next.queueSize == 2)
         }
 
@@ -75,12 +75,12 @@ extension GlobalStateTests {
             let suite = try freshSuite()
             defer { try? defaults(suite).removePersistentDomain(forName: suite) }
             QueueEncryption.useKeychain(.inMemory())
-            let earlier = LuxAnalyticsQueue(userDefaults: try defaults(suite))
+            let earlier = LuxAnalyticsQueue(userDefaults: try defaults(suite), saveDelay: .zero)
             await earlier.enqueue(event("saved"))
             let saved = try #require(try defaults(suite).data(forKey: Self.queueKey))
 
             QueueEncryption.useKeychain(why == "locked" ? Self.locked : .inMemory())
-            let next = LuxAnalyticsQueue(userDefaults: try defaults(suite))
+            let next = LuxAnalyticsQueue(userDefaults: try defaults(suite), saveDelay: .zero)
             #expect(await next.queueSize == 0)
             #expect(try defaults(suite).data(forKey: Self.queueKey) == saved)
         }
@@ -89,7 +89,7 @@ extension GlobalStateTests {
 
         /// The names of the events the next launch loads from `suite`, in queue order.
         private func nextLaunchLoads(_ suite: String) async throws -> [String] {
-            let next = LuxAnalyticsQueue(userDefaults: try defaults(suite))
+            let next = LuxAnalyticsQueue(userDefaults: try defaults(suite), saveDelay: .zero)
             // Ten minutes on: past any retry backoff, well inside the TTL.
             return await next.dequeue(limit: 100, now: Date().addingTimeInterval(600)).map(\.event.name)
         }
@@ -97,7 +97,7 @@ extension GlobalStateTests {
         /// A queue on `suite` holding `names`, on an in-memory Keychain.
         private func queue(_ suite: String, holding names: [String]) async throws -> LuxAnalyticsQueue {
             QueueEncryption.useKeychain(.inMemory())
-            let queue = LuxAnalyticsQueue(userDefaults: try defaults(suite))
+            let queue = LuxAnalyticsQueue(userDefaults: try defaults(suite), saveDelay: .zero)
             for name in names {
                 await queue.enqueue(event(name))
             }
@@ -144,7 +144,7 @@ extension GlobalStateTests {
             var failed = await queue.dequeue(limit: 1)
             failed[0].recordFailedAttempt()
             await queue.retry(failed)
-            let next = LuxAnalyticsQueue(userDefaults: try defaults(suite))
+            let next = LuxAnalyticsQueue(userDefaults: try defaults(suite), saveDelay: .zero)
             let loaded = await next.dequeue(limit: 100, now: Date().addingTimeInterval(600))
             #expect(loaded.map(\.event.name) == ["b", "a"])
             #expect(loaded.map(\.retryCount) == [0, 1])
@@ -167,7 +167,7 @@ extension GlobalStateTests {
 
             await analytics.handleResponse(statusCode: status, body: Data(), events: batch, config: config)
 
-            let next = LuxAnalyticsQueue(userDefaults: .standard)
+            let next = LuxAnalyticsQueue(userDefaults: .standard, saveDelay: .zero)
             let loaded = await next.dequeue(limit: 100, now: Date().addingTimeInterval(600))
             #expect(loaded.map(\.retryCount) == nextLaunchRetryCounts)
             await LuxAnalyticsQueue.shared.clear()
@@ -190,7 +190,7 @@ extension GlobalStateTests {
             await analytics.handleResponse(statusCode: status, body: Data(), events: batch, config: config)
 
             #expect(await LuxAnalyticsQueue.shared.queueSize == 0)
-            let next = LuxAnalyticsQueue(userDefaults: .standard)
+            let next = LuxAnalyticsQueue(userDefaults: .standard, saveDelay: .zero)
             #expect(await next.queueSize == 0)
             await AnalyticsSettings.shared.setEnabled(true)
         }

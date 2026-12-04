@@ -27,7 +27,7 @@ extension GlobalStateTests {
 
         private func nextLaunchLoads(_ keychain: QueueEncryption.KeychainCalls) async throws -> [String] {
             QueueEncryption.useKeychain(keychain)
-            let next = LuxAnalyticsQueue(userDefaults: try defaults())
+            let next = LuxAnalyticsQueue(userDefaults: try defaults(), saveDelay: .zero)
             return await next.dequeue(limit: 100, now: Date().addingTimeInterval(600)).map(\.event.name)
         }
 
@@ -106,7 +106,7 @@ extension GlobalStateTests {
             defer { try? emptySuite() }
             let keychain = QueueEncryption.KeychainCalls.inMemory()
             QueueEncryption.useKeychain(keychain)
-            let earlier = LuxAnalyticsQueue(userDefaults: try defaults())
+            let earlier = LuxAnalyticsQueue(userDefaults: try defaults(), saveDelay: .zero)
             await earlier.configure(maxSizeHard: 10, overflowStrategy: overflow, eventTTL: 86_400)
             for name in ["a", "b", "c", "d"] {
                 await earlier.enqueue(event(name))
@@ -114,7 +114,7 @@ extension GlobalStateTests {
 
             let lockable = FirstUnlockTests.LockableKeychain(inner: keychain)
             QueueEncryption.useKeychain(opens == "afterUnlock" ? lockable.calls : keychain)
-            let queue = LuxAnalyticsQueue(userDefaults: try defaults())
+            let queue = LuxAnalyticsQueue(userDefaults: try defaults(), saveDelay: .zero)
             if opens == "beforeConfigure" {
                 _ = await queue.getQueueStats()
             }
@@ -142,11 +142,11 @@ extension GlobalStateTests {
             defer { try? emptySuite() }
             let keychain = QueueEncryption.KeychainCalls.inMemory()
             QueueEncryption.useKeychain(keychain)
-            let earlier = LuxAnalyticsQueue(userDefaults: try defaults())
+            let earlier = LuxAnalyticsQueue(userDefaults: try defaults(), saveDelay: .zero)
             await earlier.enqueue(event("old"))
 
             QueueEncryption.useKeychain(failingKeychain(errSecNotAvailable))
-            let queue = LuxAnalyticsQueue(userDefaults: try defaults())
+            let queue = LuxAnalyticsQueue(userDefaults: try defaults(), saveDelay: .zero)
             await queue.enqueue(event("a"))
             var batch = await queue.dequeue(limit: 10)
             #expect(batch.map(\.event.name) == ["a"])
@@ -168,13 +168,13 @@ extension GlobalStateTests {
             defer { try? emptySuite() }
             let keychain = QueueEncryption.KeychainCalls.inMemory()
             QueueEncryption.useKeychain(keychain)
-            let earlier = LuxAnalyticsQueue(userDefaults: try defaults())
+            let earlier = LuxAnalyticsQueue(userDefaults: try defaults(), saveDelay: .zero)
             await earlier.enqueue(event("x"))
             await earlier.enqueue(event("y"))
             _ = await earlier.dequeue(limit: 1)
 
             QueueEncryption.useKeychain(failingKeychain(errSecNotAvailable))
-            let unread = LuxAnalyticsQueue(userDefaults: try defaults())
+            let unread = LuxAnalyticsQueue(userDefaults: try defaults(), saveDelay: .zero)
             await unread.enqueue(event("a"))
             let sent = await unread.dequeue(limit: 10)
             #expect(sent.map(\.event.name) == ["a"])
