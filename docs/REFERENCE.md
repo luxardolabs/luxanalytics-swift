@@ -1,6 +1,6 @@
 # API Reference
 
-The public API of LuxAnalytics 1.1.0. Each signature listing below is checked against the compiler-emitted public interface by `make docs-check`, so it matches the code. For how the pieces fit together, see the [Guide](GUIDE.md).
+The public API of LuxAnalytics 1.1.1. Each signature listing below is checked against the compiler-emitted public interface by `make docs-check`, so it matches the code. For how the pieces fit together, see the [Guide](GUIDE.md).
 
 ## LuxAnalytics
 
@@ -282,7 +282,7 @@ public enum LuxAnalyticsVersion {
 }
 ```
 
-`LuxAnalyticsDebug` writes to the unified log at notice level. `LuxAnalyticsVersion.fullVersion` is `"LuxAnalytics/1.1.0"`, which the SDK also sends as its `User-Agent`.
+`LuxAnalyticsDebug` writes to the unified log at notice level. `LuxAnalyticsVersion.fullVersion` is `"LuxAnalytics/1.1.1"`, which the SDK also sends as its `User-Agent`.
 
 ## Defaults
 

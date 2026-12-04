@@ -15,7 +15,7 @@ Add the package in Xcode (**File → Add Package Dependencies…**, URL `https:/
 
 ```swift ignore
 dependencies: [
-    .package(url: "https://github.com/luxardolabs/luxanalytics-swift", from: "1.1.0")
+    .package(url: "https://github.com/luxardolabs/luxanalytics-swift", from: "1.1.1")
 ]
 ```
 

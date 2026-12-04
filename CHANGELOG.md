@@ -5,6 +5,37 @@ All notable changes to LuxAnalytics will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## 1.1.1 — 2026-12-03: queued events survive quitting mid-send, first-unlock launches and Keychain failures
+
+Queued events survive an app quitting mid-send, a launch before the device's first unlock, and a failing Keychain; and the queue is no longer rewritten whole on every event. No public API changes, and nothing to change in an adopting app: update the package to 1.1.1.
+
+### Fixed
+- **Events lost when the app quits mid-send.** A batch left the saved queue as its send began, so an app terminated, or whose background time ran out, before the server answered lost that batch. A batch now stays in the saved queue until the server answers; if the app is ended first, the next launch sends it again, and the server drops any event it already has by its `id`
+- **A launch before the device's first unlock** (a background launch after a reboot) could write over the saved queue: the queue couldn't be read, and its first save after the unlock replaced it. Until the saved queue can be read, events tracked now wait in memory under the hard limit and nothing is sent; once the device unlocks, the saved events go first and the waiting ones follow. `clearQueue()` before the unlock deletes the saved queue
+- **A Keychain that fails for good** (a missing entitlement, for example) no longer stops sending: events are sent from memory and nothing is saved for that run. The saved queue is left as it was, and `clearQueue()` still deletes it
+- **`clearQueue()` during a send** (the opt-out flow): if the server then answered 429, 408, 5xx or with a network error, the cleared events came back into the queue and were saved. They now stay gone, and aren't reported again as failed or abandoned
+- **The hard limit counts a batch on its way.** Batches in flight were saved on top of a full queue, so the saved queue could grow past `maxQueueSizeHard`. The overflow strategy now applies to them too, and with a hard limit at or below `batchSize`, an event tracked during a send follows the configured strategy instead of being dropped as `.dropNewest`
+- **A lowered `maxQueueSizeHard` applies to a queue saved under a higher limit**, by the overflow strategy, when the SDK is configured
+- **Expired saved events are dropped with the app's configured `eventTTL`**, not the 7-day default, whenever the queue first opens
+- An event that leaves the queue is reported once: one dropped by the overflow strategy, or by `clearQueue()`, while its batch is on its way isn't reported again as failed or abandoned (if that send succeeds, it is still reported in `eventsSent`)
+
+### Changed
+- **The queue is saved in batches while the app is active.** Tracking, sending and every server answer re-encrypted and rewrote the whole saved queue, a cost that grew with the queue (up to 10,000 events at the default hard limit). While the app is active, changes are now saved together, about once a second, and right away when it resigns active, enters the background, gets a memory warning or terminates. While it isn't active (in the background, or launched into it), every change is saved at once. If the app crashes in the foreground, events tracked in its last second may be lost
+- **`QueueStats` counts a batch on its way.** `totalEvents`, the ages and `totalSizeBytes` cover pending events and any batch in flight, as the hard limit does, and the ages are those of the oldest and newest event
+- **`eventQueued` is sent only for an event the queue kept.** An event the hard limit drops (`.dropNewest`) is reported in `eventsDropped` only
+
+### Tests
+- The suite no longer touches the device or the real Keychain: the device context is fixed and the Keychain is an in-memory stand-in, and suites that share the SDK's global state reset it, awaited, around every test
+- New suites cover the saved queue across launches, a launch before first unlock, a failing Keychain, the batched save through the app's lifecycle, and a seeded random sequence of app actions in which every kept event is accounted for exactly once
+- `ContractTests` holds the request body the SDK builds (`Wire.body(for:)`) to the server's event format
+
+### Release actions
+- LUXANALYTI-189: tell consumers how queued events now behave: a batch is resent after a crash, the before-first-unlock and Keychain-failure behaviour, `QueueStats` including the batch in flight, `eventQueued` only for kept events, a lowered hard limit applied (written above, under Fixed and Changed)
+- LUXANALYTI-188: tell consumers when the queue is saved: batched while the app is active, at once otherwise, and the ~1 s foreground-crash window (written above, under Changed)
+
+### Known reds
+- The luxios gate's contract stage is red: luxios refuses `CONTRACT_FACTS=none` for a library that uses `URLSession`, though a client SDK has no API spec of its own. Escalated to the luxios maintainer (LUXANALYTI-181); everything else in `make ios-check` is green
+
 ## [1.1.0] - 2026-10-08
 
 First release of the `luxanalytics-swift` repository, which starts a new single-commit history. The 1.0.x versions belonged to the old history and are not reused. The Swift package, product, and module are still named `LuxAnalytics`.
