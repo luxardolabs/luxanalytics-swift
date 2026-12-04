@@ -295,6 +295,9 @@ actor LuxAnalyticsQueue {
     func saveNow() {
         pendingSave?.cancel()
         pendingSave = nil
+        // Events tracked before first unlock wait in memory until the queue opens; open it now
+        // (if the device has unlocked since), so they are written too.
+        open()
         writeQueue()
     }
 

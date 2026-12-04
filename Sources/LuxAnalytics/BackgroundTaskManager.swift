@@ -69,6 +69,8 @@ final class BackgroundTaskManager {
         let completion = TaskCompletion(task)
         let flushTask = Task {
             await LuxAnalytics.flush()
+            // The app is suspended once the task completes: write what the coalesced save hasn't.
+            await LuxAnalyticsQueue.shared.saveNow()
             completion.complete(success: true)
         }
         task.expirationHandler = {
