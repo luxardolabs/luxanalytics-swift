@@ -73,10 +73,42 @@ actor AnalyticsActor {
     }
 
     #if canImport(UIKit)
+    /// Every lifecycle observer is registered in this one main-actor step, with no suspension
+    /// between them, and the app's state is read after: no notification can fall between the
+    /// read and the observers that follow it. The tokens reach the actor after.
     @MainActor
     private func registerNotificationObservers() async {
-        await registerActivityObservers()
+        let tokens = activityObservers() + lifecycleObservers()
+        AppActivity.set(UIApplication.shared.applicationState == .active)
+        await addNotificationObservers(tokens)
+    }
 
+    /// Saves are batched only while the app is active (`AppActivity`): follow it.
+    @MainActor
+    private func activityObservers() -> [ObserverToken] {
+        let activeObserver = NotificationCenter.default.addObserver(
+            forName: UIApplication.didBecomeActiveNotification,
+            object: nil,
+            queue: nil
+        ) { _ in
+            AppActivity.set(true)
+        }
+        let resignObserver = NotificationCenter.default.addObserver(
+            forName: UIApplication.willResignActiveNotification,
+            object: nil,
+            queue: nil
+        ) { _ in
+            AppActivity.set(false)
+            Task {
+                await LuxAnalyticsQueue.shared.saveNow()
+            }
+        }
+        return [ObserverToken(value: activeObserver), ObserverToken(value: resignObserver)]
+    }
+
+    /// Entering the background, terminating and a memory warning each save, and flush.
+    @MainActor
+    private func lifecycleObservers() -> [ObserverToken] {
         let backgroundObserver = NotificationCenter.default.addObserver(
             forName: UIApplication.didEnterBackgroundNotification,
             object: nil,
@@ -87,8 +119,6 @@ actor AnalyticsActor {
                 await self?.handleAppBackground()
             }
         }
-        await self.addNotificationObserver(ObserverToken(value: backgroundObserver))
-
         let terminateObserver = NotificationCenter.default.addObserver(
             forName: UIApplication.willTerminateNotification,
             object: nil,
@@ -104,9 +134,6 @@ actor AnalyticsActor {
                 await LuxAnalytics.flush()
             }
         }
-        await self.addNotificationObserver(ObserverToken(value: terminateObserver))
-
-        // Memory warning handling
         let memoryObserver = NotificationCenter.default.addObserver(
             forName: UIApplication.didReceiveMemoryWarningNotification,
             object: nil,
@@ -116,32 +143,11 @@ actor AnalyticsActor {
                 await self?.handleMemoryWarning()
             }
         }
-        await self.addNotificationObserver(ObserverToken(value: memoryObserver))
-    }
-    /// Saves are batched only while the app is active: read where it is now, then follow it.
-    @MainActor
-    private func registerActivityObservers() async {
-        AppActivity.set(UIApplication.shared.applicationState == .active)
-        let activeObserver = NotificationCenter.default.addObserver(
-            forName: UIApplication.didBecomeActiveNotification,
-            object: nil,
-            queue: nil
-        ) { _ in
-            AppActivity.set(true)
-        }
-        await self.addNotificationObserver(ObserverToken(value: activeObserver))
-
-        let resignObserver = NotificationCenter.default.addObserver(
-            forName: UIApplication.willResignActiveNotification,
-            object: nil,
-            queue: nil
-        ) { _ in
-            AppActivity.set(false)
-            Task {
-                await LuxAnalyticsQueue.shared.saveNow()
-            }
-        }
-        await self.addNotificationObserver(ObserverToken(value: resignObserver))
+        return [
+            ObserverToken(value: backgroundObserver),
+            ObserverToken(value: terminateObserver),
+            ObserverToken(value: memoryObserver),
+        ]
     }
     #endif
 
@@ -188,12 +194,14 @@ actor AnalyticsActor {
         #endif
     }
 
-    private func addNotificationObserver(_ observer: ObserverToken) {
+    private func addNotificationObservers(_ observers: [ObserverToken]) {
         guard !stopped else {
-            NotificationCenter.default.removeObserver(observer.value)
+            for observer in observers {
+                NotificationCenter.default.removeObserver(observer.value)
+            }
             return
         }
-        notificationObservers.append(observer)
+        notificationObservers += observers
     }
 
     private func unregisterNotificationObservers() {
