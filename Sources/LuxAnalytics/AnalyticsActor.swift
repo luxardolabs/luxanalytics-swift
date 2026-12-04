@@ -75,11 +75,14 @@ actor AnalyticsActor {
     #if canImport(UIKit)
     @MainActor
     private func registerNotificationObservers() async {
+        await registerActivityObservers()
+
         let backgroundObserver = NotificationCenter.default.addObserver(
             forName: UIApplication.didEnterBackgroundNotification,
             object: nil,
             queue: nil
         ) { [weak self] _ in
+            AppActivity.set(false)
             Task { [weak self] in
                 await self?.handleAppBackground()
             }
@@ -91,9 +94,11 @@ actor AnalyticsActor {
             object: nil,
             queue: nil
         ) { _ in
-            // Best effort: the process may exit before this ends. Save first, so events waiting
-            // for the coalesced save are written; a batch in flight stays saved until the
-            // server answers, so the next launch sends it.
+            // From here every change is written at once. Best effort: the process may exit
+            // before this Task ends. Save first, so events waiting for the batched save are
+            // written; a batch in flight stays saved until the server answers, so the next
+            // launch sends it.
+            AppActivity.set(false)
             Task {
                 await LuxAnalyticsQueue.shared.saveNow()
                 await LuxAnalytics.flush()
@@ -112,6 +117,31 @@ actor AnalyticsActor {
             }
         }
         await self.addNotificationObserver(ObserverToken(value: memoryObserver))
+    }
+    /// Saves are batched only while the app is active: read where it is now, then follow it.
+    @MainActor
+    private func registerActivityObservers() async {
+        AppActivity.set(UIApplication.shared.applicationState == .active)
+        let activeObserver = NotificationCenter.default.addObserver(
+            forName: UIApplication.didBecomeActiveNotification,
+            object: nil,
+            queue: nil
+        ) { _ in
+            AppActivity.set(true)
+        }
+        await self.addNotificationObserver(ObserverToken(value: activeObserver))
+
+        let resignObserver = NotificationCenter.default.addObserver(
+            forName: UIApplication.willResignActiveNotification,
+            object: nil,
+            queue: nil
+        ) { _ in
+            AppActivity.set(false)
+            Task {
+                await LuxAnalyticsQueue.shared.saveNow()
+            }
+        }
+        await self.addNotificationObserver(ObserverToken(value: resignObserver))
     }
     #endif
 

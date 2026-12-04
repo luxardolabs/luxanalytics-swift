@@ -62,7 +62,7 @@ extension GlobalStateTests {
             QueueEncryption.useKeychain(.inMemory())
             let writes = WriteCount()
             let counting = try #require(CountingDefaults(suiteName: Self.suite, writes: writes))
-            let queue = LuxAnalyticsQueue(userDefaults: counting, saveDelay: .milliseconds(200))
+            let queue = LuxAnalyticsQueue(userDefaults: counting, saveDelay: .milliseconds(200), isAppActive: { true })
             let names = (0..<50).map { "e\($0)" }
             for name in names {
                 await queue.enqueue(event(name))
@@ -80,7 +80,7 @@ extension GlobalStateTests {
             QueueEncryption.useKeychain(.inMemory())
             let writes = WriteCount()
             let counting = try #require(CountingDefaults(suiteName: Self.suite, writes: writes))
-            let queue = LuxAnalyticsQueue(userDefaults: counting, saveDelay: .milliseconds(200))
+            let queue = LuxAnalyticsQueue(userDefaults: counting, saveDelay: .milliseconds(200), isAppActive: { true })
             for name in ["a", "b", "c"] {
                 await queue.enqueue(event(name))
             }
@@ -104,8 +104,11 @@ extension GlobalStateTests {
                 dsn: "https://save-test@127.0.0.1:9/api/v1/events/save", autoFlushInterval: 3_600, maxRetryAttempts: 0)
             try await LuxAnalytics.initialize(with: config)
             await LuxAnalyticsQueue.shared.relaunchForTesting(saveDelay: .seconds(60))
-            // Let the @MainActor observer registration run.
+            // Let the @MainActor observer registration run, then put the app in the foreground.
             try await Task.sleep(for: .milliseconds(300))
+            await MainActor.run {
+                NotificationCenter.default.post(name: UIApplication.didBecomeActiveNotification, object: nil)
+            }
             UserDefaults.standard.removeObject(forKey: Self.queueKey)
             await LuxAnalyticsQueue.shared.enqueue(event("waiting"))
             #expect(UserDefaults.standard.data(forKey: Self.queueKey) == nil)

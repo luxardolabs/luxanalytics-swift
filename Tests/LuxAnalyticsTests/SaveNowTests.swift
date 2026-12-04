@@ -59,7 +59,7 @@ extension GlobalStateTests {
             let keychain = QueueEncryption.KeychainCalls.inMemory()
             let lockable = FirstUnlockTests.LockableKeychain(inner: keychain)
             QueueEncryption.useKeychain(lockable.calls)
-            let queue = LuxAnalyticsQueue(userDefaults: try defaults(), saveDelay: .milliseconds(200))
+            let queue = LuxAnalyticsQueue(userDefaults: try defaults(), saveDelay: .milliseconds(200), isAppActive: { true })
             await queue.enqueue(event("tracked-while-locked"))
             lockable.unlock()
             await queue.saveNow()
@@ -77,7 +77,7 @@ extension GlobalStateTests {
             try emptySuite()
             defer { try? emptySuite() }
             QueueEncryption.useKeychain(.inMemory())
-            let queue = LuxAnalyticsQueue(userDefaults: try defaults(), saveDelay: .milliseconds(200))
+            let queue = LuxAnalyticsQueue(userDefaults: try defaults(), saveDelay: .milliseconds(200), isAppActive: { true })
             await queue.enqueue(event("a"))
             await queue.saveNow()
             let afterSaveNow = try #require(try blob())
@@ -95,7 +95,7 @@ extension GlobalStateTests {
             try emptySuite()
             defer { try? emptySuite() }
             QueueEncryption.useKeychain(.inMemory())
-            let queue = LuxAnalyticsQueue(userDefaults: try defaults(), saveDelay: .seconds(60))
+            let queue = LuxAnalyticsQueue(userDefaults: try defaults(), saveDelay: .seconds(60), isAppActive: { true })
             for index in 0..<500 {
                 await queue.enqueue(event("e\(index)"))
             }
@@ -112,7 +112,7 @@ extension GlobalStateTests {
             try emptySuite()
             defer { try? emptySuite() }
             QueueEncryption.useKeychain(.inMemory())
-            let queue = LuxAnalyticsQueue(userDefaults: try defaults(), saveDelay: .seconds(60))
+            let queue = LuxAnalyticsQueue(userDefaults: try defaults(), saveDelay: .seconds(60), isAppActive: { true })
             await queue.enqueue(event("a"))
             await queue.saveNow()
             let first = try #require(try blob())
@@ -140,7 +140,7 @@ extension GlobalStateTests {
                 try queued("kept2", age: 30),
                 try queued("kept3", age: 10),
             ])
-            let queue = LuxAnalyticsQueue(userDefaults: try defaults(), saveDelay: .seconds(60))
+            let queue = LuxAnalyticsQueue(userDefaults: try defaults(), saveDelay: .seconds(60), isAppActive: { true })
             if saveNowFirst {
                 await queue.saveNow()
             }
@@ -161,7 +161,7 @@ extension GlobalStateTests {
 
             let lockable = FirstUnlockTests.LockableKeychain(inner: keychain)
             QueueEncryption.useKeychain(lockable.calls)
-            let queue = LuxAnalyticsQueue(userDefaults: try defaults(), saveDelay: .seconds(60))
+            let queue = LuxAnalyticsQueue(userDefaults: try defaults(), saveDelay: .seconds(60), isAppActive: { true })
             await queue.enqueue(event("new"))
             await queue.saveNow()
             #expect(try blob() == saved)
@@ -187,7 +187,7 @@ extension GlobalStateTests {
                     copyKey: { (errSecMissingEntitlement, nil) },
                     addKey: { _ in errSecMissingEntitlement },
                     deleteKey: {}))
-            let queue = LuxAnalyticsQueue(userDefaults: try defaults(), saveDelay: .milliseconds(50))
+            let queue = LuxAnalyticsQueue(userDefaults: try defaults(), saveDelay: .milliseconds(50), isAppActive: { true })
             await queue.enqueue(event("new"))
             await queue.saveNow()
             try await Task.sleep(for: .milliseconds(200))
@@ -202,7 +202,7 @@ extension GlobalStateTests {
             try emptySuite()
             defer { try? emptySuite() }
             QueueEncryption.useKeychain(.inMemory())
-            let queue = LuxAnalyticsQueue(userDefaults: try defaults(), saveDelay: .seconds(60))
+            let queue = LuxAnalyticsQueue(userDefaults: try defaults(), saveDelay: .seconds(60), isAppActive: { true })
             await queue.enqueue(event("a"))
             await queue.enqueue(event("b"))
             let batch = await queue.dequeue(limit: 1)

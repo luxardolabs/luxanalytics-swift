@@ -54,11 +54,19 @@ actor LuxAnalyticsQueue {
     /// The write a change scheduled, until it runs.
     private var pendingSave: Task<Void, Never>?
 
+    /// Whether the app is active in the foreground: only then are saves batched.
+    private let isAppActive: @Sendable () -> Bool
+
     /// The SDK uses `shared`. Tests build their own, on their own UserDefaults, to check how a
     /// queue saved by an earlier launch is loaded.
-    init(userDefaults: UserDefaults = .standard, saveDelay: Duration = .seconds(1)) {
+    init(
+        userDefaults: UserDefaults = .standard,
+        saveDelay: Duration = .seconds(1),
+        isAppActive: @escaping @Sendable () -> Bool = { AppActivity.isActive }
+    ) {
         self.userDefaults = userDefaults
         self.saveDelay = saveDelay
+        self.isAppActive = isAppActive
     }
 
     /// Read the saved queue, once, before the first operation that needs it. Every operation
@@ -268,12 +276,17 @@ actor LuxAnalyticsQueue {
         return .read(events)
     }
 
-    /// Save the queue after `saveDelay`, once for every change made meanwhile. Writing the whole
-    /// encrypted queue on every change costs as much as the queue is long; a crash before the
-    /// write loses only what changed since the last one (tracked events; a batch whose send or
-    /// answer wasn't written is sent again, and the server drops what it already has).
+    /// While the app is active, save the queue after `saveDelay`, once for every change made
+    /// meanwhile. Writing the whole encrypted queue on every change costs as much as the queue is
+    /// long; a crash before the write loses only what changed since the last one (tracked events;
+    /// a batch whose send or answer wasn't written is sent again, and the server drops what it
+    /// already has). While the app isn't active (in the background, launched into it, or
+    /// terminating) it can be suspended and ended without notice, so every change is written
+    /// at once.
     private func saveQueue() {
-        guard saveDelay > .zero else {
+        guard saveDelay > .zero, isAppActive() else {
+            pendingSave?.cancel()
+            pendingSave = nil
             writeQueue()
             return
         }

@@ -18,6 +18,9 @@ enum LuxAnalyticsTestHelper {
         // clearing opens the queue, and a queue that opens without a key saves nothing.
         QueueEncryption.useKeychain(.inMemory())
 
+        // The app starts inactive, as a launch does until the SDK sees it active
+        AppActivity.set(false)
+
         // Delete the saved queue, then start the queue as a new launch would
         await LuxAnalyticsQueue.shared.clear()
         await LuxAnalyticsQueue.shared.relaunchForTesting()
