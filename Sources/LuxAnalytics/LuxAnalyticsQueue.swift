@@ -289,15 +289,16 @@ actor LuxAnalyticsQueue {
         }
     }
 
-    /// Write the queue now, with any save still waiting. The SDK calls it when the app enters
-    /// the background, gets a memory warning or terminates: the process may not live out the
-    /// delay.
+    /// Write the waiting save now, if there is one. The SDK calls it when the app enters the
+    /// background, gets a memory warning or terminates: the process may not live out the delay.
     func saveNow() {
-        pendingSave?.cancel()
-        pendingSave = nil
         // Events tracked before first unlock wait in memory until the queue opens; open it now
-        // (if the device has unlocked since), so they are written too.
+        // (if the device has unlocked since): their merge schedules a save, written below.
         open()
+        // Nothing waiting means nothing changed since the last write.
+        guard let pendingSave else { return }
+        pendingSave.cancel()
+        self.pendingSave = nil
         writeQueue()
     }
 
