@@ -59,14 +59,16 @@ struct TestFlightCheckTests {
     }
 }
 
-@Suite("TestFlight in the event context", .serialized, .resetsGlobalState)
-struct TestFlightContextTests {
-    @Test("The check's answer is added to the cached context")
-    func contextCarriesTheKey() async {
-        var context = ResetsGlobalState.fixedContext
-        context["is_testflight"] = nil
-        await AppAnalyticsContext.shared.useFixedContext(context)
-        #expect(await AppAnalyticsContext.shared.current()["is_testflight"] == "false")
+extension GlobalStateTests {
+    @Suite("TestFlight in the event context")
+    struct TestFlightContextTests {
+        @Test("The check's answer is added to the cached context")
+        func contextCarriesTheKey() async {
+            var context = ResetsGlobalState.fixedContext
+            context["is_testflight"] = nil
+            await AppAnalyticsContext.shared.useFixedContext(context)
+            #expect(await AppAnalyticsContext.shared.current()["is_testflight"] == "false")
+        }
     }
 }
 

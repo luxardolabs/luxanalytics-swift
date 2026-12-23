@@ -109,15 +109,18 @@ extension GlobalStateTests {
             await MainActor.run {
                 NotificationCenter.default.post(name: UIApplication.didBecomeActiveNotification, object: nil)
             }
-            UserDefaults.standard.removeObject(forKey: Self.queueKey)
+            // Compared, not deleted first: once a process has saved more than 4 MB (the dev-server
+            // suites do), UserDefaults ignores a delete. Each write is sealed with a new nonce, so
+            // any write changes the data.
+            let before = UserDefaults.standard.data(forKey: Self.queueKey)
             await LuxAnalyticsQueue.shared.enqueue(event("waiting"))
-            #expect(UserDefaults.standard.data(forKey: Self.queueKey) == nil)
+            #expect(UserDefaults.standard.data(forKey: Self.queueKey) == before)
 
             await MainActor.run { NotificationCenter.default.post(name: name, object: nil) }
             var written = false
             for _ in 0..<30 where !written {
                 try await Task.sleep(for: .milliseconds(100))
-                written = UserDefaults.standard.data(forKey: Self.queueKey) != nil
+                written = UserDefaults.standard.data(forKey: Self.queueKey) != before
             }
             #expect(written, "\(name.rawValue) didn't write the queue")
         }
