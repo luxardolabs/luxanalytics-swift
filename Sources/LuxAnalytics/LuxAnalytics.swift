@@ -119,12 +119,14 @@ public final class LuxAnalytics: Sendable {
             throw LuxAnalyticsError.notInitialized
         }
 
+        // Taken before the context, which can wait for StoreKit at the start of a launch.
+        let timestamp = ISO8601DateFormatter().string(from: Date())
         var merged = await AppAnalyticsContext.shared.current()
         metadata.forEach { merged[$0] = $1 }
 
         let event = AnalyticsEvent(
             name: name,
-            timestamp: ISO8601DateFormatter().string(from: Date()),
+            timestamp: timestamp,
             userId: await analyticsActor.getUserId(),
             sessionId: await analyticsActor.getSessionId(),
             metadata: merged

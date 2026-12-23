@@ -15,7 +15,7 @@ Each event carries the event name, its metadata, a timestamp, an event id, the u
 | `app_version`, `build_number` | From your app's Info.plist |
 | `locale`, `timezone` | The device's current locale and time zone identifiers |
 | `device_id` | The SDK's device ID (below) |
-| `is_testflight` | `true` when the app bundle contains `embedded.mobileprovision`, as development and ad hoc builds do; App Store builds don't. Despite the name, whether TestFlight builds include one hasn't been verified. |
+| `is_testflight` | `true` for a TestFlight install, and for App Review, which runs in the same App Store sandbox. `false` for App Store installs and for development, ad hoc, enterprise and Simulator builds. The SDK asks StoreKit (`AppTransaction.shared`), which may contact Apple. If StoreKit hasn't answered within a second at the start of a launch, events say `false` until it does; if it can't answer (offline before it has cached one, or signed out of the App Store), they say `false` for that launch. |
 | `platform` | `ios` |
 
 Your own metadata is merged over this context, so a key you set replaces the SDK's value. The SDK sends nothing else: no IDFA, no location, no contacts.

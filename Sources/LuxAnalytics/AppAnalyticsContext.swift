@@ -15,8 +15,15 @@ actor AppAnalyticsContext {
 
     private init() {}
 
-    /// Get current analytics context (cached)
+    /// Get current analytics context (cached, except `is_testflight`, which StoreKit may answer late)
     func current() async -> [String: String] {
+        let isTestFlight = await TestFlightCheck.shared.isTestFlight()
+        var context = await cachedOrGenerated()
+        context["is_testflight"] = isTestFlight ? "true" : "false"
+        return context
+    }
+
+    private func cachedOrGenerated() async -> [String: String] {
         if let cached = cachedContext {
             return cached
         }
@@ -37,12 +44,6 @@ actor AppAnalyticsContext {
     /// Force refresh the cached context (rarely needed)
     func refresh() async {
         cachedContext = await generateContext()
-    }
-
-    /// Modern TestFlight detection for iOS 18+
-    private static func isTestFlightBuild() -> Bool {
-        // Fallback: Check for embedded.mobileprovision (indicates development/TestFlight)
-        return Bundle.main.path(forResource: "embedded", ofType: "mobileprovision") != nil
     }
 
     private func generateContext() async -> [String: String] {
@@ -67,7 +68,6 @@ actor AppAnalyticsContext {
                 "locale": Locale.current.identifier,
                 "timezone": TimeZone.current.identifier,
                 "device_id": deviceId,
-                "is_testflight": Self.isTestFlightBuild() ? "true" : "false",
                 "platform": "ios",
             ]
         }
@@ -83,7 +83,6 @@ actor AppAnalyticsContext {
             "locale": Locale.current.identifier,
             "timezone": TimeZone.current.identifier,
             "device_id": deviceId,
-            "is_testflight": "false",
             "platform": "ios",
         ]
         #endif
