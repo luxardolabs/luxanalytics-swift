@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# luxios:app-release asset v5 - DO NOT edit this marker line; stage 0 holds this file byte for byte to the pinned luxios. Re-install with `bash $LUXIOS/scripts/install.sh`.
+# luxios:app-release asset v7 - DO NOT edit this marker line; stage 0 holds this file byte for byte to the pinned luxios. Re-install with `bash $LUXIOS/scripts/install.sh`.
 #
 # Archive the app and upload it to App Store Connect (TestFlight) with the VERSION marketing version and
 # the declared build number. This PUBLISHES a build: /release runs it at its "ship the artifact" step,
@@ -19,13 +19,19 @@
 # unique only along the published line of history: a side branch, an unpushed commit or a stale
 # remote-tracking ref can each share one).
 # Refuses, before the upload: an archive whose app, or any bundle embedded in it at any depth, does not report
-# VERSION and this build number.
+# VERSION and this build number, and an archive seam-check.sh does not clear: one compiled with DEBUG
+# defined (read from the clean archive's own compiler command lines), or one that carries the UI-test
+# launch seam's argument.
 #
 # Facts (the app's Makefile passes them): IOS_PROJECT, IOS_SCHEME, IOS_BUNDLE_ID, IOS_EXPORT_OPTIONS
 # (the export options plist, `method` app-store-connect, `destination` upload), VERSION_SCHEME,
 # BUILD_NUMBER. A build phase that stamps the build number must use $LUX_BUILD_NUMBER when it is set.
 set -euo pipefail
-. "$(cd "$(dirname "$0")" && pwd)/_version.sh"
+# Byte-wise collation: a `case` range such as [a-z] matches uppercase letters under a UTF-8 locale on
+# macOS's bash 3.2, so every tracked file (`git ls-files -v`: `H `) read as assume-unchanged (asset v5).
+export LC_ALL=C
+LUX_SCRIPTS="$(cd "$(dirname "$0")" && pwd)"
+. "$LUX_SCRIPTS/_version.sh"
 cd "$LUX_APP_DIR"
 lux_require IOS_PROJECT IOS_SCHEME IOS_BUNDLE_ID IOS_EXPORT_OPTIONS
 [ -f "$IOS_EXPORT_OPTIONS" ] || lux_die "IOS_EXPORT_OPTIONS names $IOS_EXPORT_OPTIONS, which is not a file in $LUX_APP_DIR"
@@ -43,7 +49,7 @@ fi
 # ignored file the build reads (a `Secrets.xcconfig`) is an input the commit does not carry. A TRACKED
 # change refuses wherever it is, `Pods/` and `build/` included. Let through, untracked or ignored: the
 # per-user and build state that never enters a product (build/, this script's own output, DerivedData/,
-# xcuserdata/, *.xcuserstate, .DS_Store). Let through only when IGNORED: fastlane's own reports
+# xcuserdata/, *.xcuserstate, .DS_Store). Let through only when IGNORED: the Claude Code hooks' state under .claude/, fastlane's own reports
 # (fastlane/report.xml, test_output/, screenshots/), and a package manager's output when the commit
 # carries the lockfile it is reproduced from: Pods/ with a committed Podfile.lock that
 # Pods/Manifest.lock equals (CocoaPods' own sync check); Carthage/Build/ and Carthage/Checkouts/ with a
@@ -151,6 +157,10 @@ lux_passes() {
     build/* | DerivedData/* | xcuserdata/* | */xcuserdata/* | *.xcuserstate | .DS_Store | */.DS_Store) return 0 ;;
   esac
   [ "$1" = "!!" ] || return 1
+  # The Claude Code hooks' own gitignored state (.claude/.hooks-heartbeat, .luxpm-*.json and .lock,
+  # .session-commits.json, hooks/__pycache__/, scheduled_tasks.lock, settings.local.json): xcodebuild reads
+  # none of it. Only an IGNORED entry passes; a tracked or untracked file there is judged as any other.
+  case "$2" in .claude/*) return 0 ;; esac
   case "$2" in fastlane/report.xml | fastlane/test_output/* | fastlane/screenshots/*) return 0 ;; esac
   for d in $PM; do case "$2" in "$d"/*) return 0 ;; esac; done
   return 1
@@ -159,7 +169,7 @@ ST="$(mktemp "${TMPDIR:-/tmp}/luxios-status.XXXXXX")"
 # Every way a tracked file can differ without `git status` saying so is switched off: the fsmonitor and
 # untracked caches, and a submodule's ignore setting (.gitmodules `ignore=dirty|all`,
 # diff.ignoreSubmodules). A file marked skip-worktree or assume-unchanged (`git ls-files -v`: `S` or a
-# lowercase tag) is one git no longer compares at all, so it refuses whatever its content. Through
+# lowercase tag, matched byte-wise) is one git no longer compares at all, so it refuses whatever its content. Through
 # round 2 each of these uploaded an edit under the commit's build number.
 git -c core.fsmonitor=false -c core.untrackedCache=false status --porcelain -z --untracked-files=all \
   --ignored=traditional --ignore-submodules=none -- . "$LUX_VERSION_FILE" > "$ST" \
@@ -171,7 +181,7 @@ while IFS= read -r e; do
   case "$e" in
     "S "*) DIRTY="$DIRTY S ${e#* } (skip-worktree: git does not compare it; git update-index --no-skip-worktree)
 " ;;
-    [a-z]" "*) DIRTY="$DIRTY ${e%% *} ${e#* } (assume-unchanged: git does not compare it; git update-index --no-assume-unchanged)
+    [abcdefghijklmnopqrstuvwxyz]" "*) DIRTY="$DIRTY ${e%% *} ${e#* } (assume-unchanged: git does not compare it; git update-index --no-assume-unchanged)
 " ;;
   esac
 done <<LSFILES
@@ -219,7 +229,7 @@ while IFS= read -r sub; do
   done < "$ST"
   rm -f "$ST"
   while IFS= read -r e; do
-    case "$e" in "S "* | [a-z]" "*) DIRTY="$DIRTY ${e%% *} $sub/${e#* } (marked skip-worktree or assume-unchanged in the submodule)
+    case "$e" in "S "* | [abcdefghijklmnopqrstuvwxyz]" "*) DIRTY="$DIRTY ${e%% *} $sub/${e#* } (marked skip-worktree or assume-unchanged in the submodule)
 " ;; esac
   done <<LSFILES
 $(git -C "$sub" ls-files -v)
@@ -263,13 +273,15 @@ LOG="$(mktemp "${TMPDIR:-/tmp}/luxios-release.XXXXXX")"
 trap 'rm -f "$LOG"' EXIT
 rm -rf "$ARCHIVE"
 
-echo "▶ $IOS_SCHEME v$LUX_MARKETING_VERSION ($LUX_BUILD): archiving (Release, generic/platform=iOS)…"
+echo "▶ $IOS_SCHEME v$LUX_MARKETING_VERSION ($LUX_BUILD): archiving (a clean Release build, generic/platform=iOS)…"
 rc=0
 lux_xcodebuild "$LOG" -project "$IOS_PROJECT" -scheme "$IOS_SCHEME" -configuration Release \
   -destination 'generic/platform=iOS' -archivePath "$ARCHIVE" -allowProvisioningUpdates \
   MARKETING_VERSION="$LUX_MARKETING_VERSION" CURRENT_PROJECT_VERSION="$LUX_BUILD" LUX_BUILD_NUMBER="$LUX_BUILD" \
-  archive || rc=$?
+  clean archive || rc=$?
 lux_xcode_verdict "$LOG" "$rc" ARCHIVE "nothing was uploaded"
+# the clean build's log holds every compiler command the archive ran: seam-check reads DEBUG from them
+bash "$LUX_SCRIPTS/seam-check.sh" "$ARCHIVE" "$LOG" || exit 1
 
 APP=""
 for a in "$ARCHIVE/Products/Applications/"*.app; do

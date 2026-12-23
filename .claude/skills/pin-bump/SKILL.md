@@ -3,7 +3,7 @@ name: pin-bump
 description: Move this iOS repo to the latest luxios the fleet way — bump LUXIOS_VERSION, check the luxios checkout out at that tag, read what changed, re-install the agent and git wiring, run make ios-check, and leave new reds red. Use whenever the wiring stage or a luxios release says this repo is behind.
 ---
 
-<!-- luxios:pin-bump-skill asset v3 - DO NOT edit this marker line; it is how luxios's wiring check knows your copy is current. Re-install with `bash $LUXIOS/scripts/install.sh`. -->
+<!-- luxios:pin-bump-skill asset v4 - DO NOT edit this marker line; it is how luxios's wiring check knows your copy is current. Re-install with `bash $LUXIOS/scripts/install.sh`. -->
 
 # Pin bump
 
@@ -20,7 +20,7 @@ git -C "$LUXIOS" fetch --tags
 git -C "$LUXIOS" tag -l 'v*' --sort=-v:refname | head -1
 ```
 
-Set `LUXIOS_VERSION := <that version>` in the app's own Makefile, the one in the directory whose CLAUDE.md carries the luxios block (no `v`; a pin anywhere else pins nothing: move it and `LUXIOS_VISIBILITY` there), then put the checkout on that tag: `git -C "$LUXIOS" checkout v<version>` (or `git submodule update` after moving the submodule, if luxios is one). The wiring stage refuses a checkout whose `VERSION` differs from the pin, so the two move together.
+Set `LUXIOS_VERSION := <that version>` in the app's own Makefile, the one in the directory whose CLAUDE.md carries the luxios block (no `v`; a pin anywhere else pins nothing: move it and `LUXIOS_VISIBILITY` there), then put the checkout on that tag: `git -C "$LUXIOS" checkout v<version>` (or `git submodule update` after moving the submodule, if luxios is one; in a linked worktree, check out the worktree's own submodule: `git submodule update --init <its path> && git -C <its path> checkout v<version>`, never the main checkout's). The wiring stage refuses a checkout whose `VERSION` differs from the pin, so the two move together.
 
 **Evidence:** `old -> new`, and `cat "$LUXIOS/VERSION"`.
 

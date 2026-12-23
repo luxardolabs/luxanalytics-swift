@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-<!-- luxios:claude-pointer asset v3 - DO NOT edit this block; it is how luxios's wiring check knows your copy is current. Re-install with `bash $LUXIOS/scripts/install.sh`. -->
+<!-- luxios:claude-pointer asset v4 - DO NOT edit this block; it is how luxios's wiring check knows your copy is current. Re-install with `bash $LUXIOS/scripts/install.sh`. -->
 
 ## How to work here (fleet conduct — read the standard, not just this block)
 
@@ -17,11 +17,13 @@ This is an iOS repo under **luxios**, the fleet's iOS standard. It runs natively
 - **Ask** — deleting anything; changing scope; a waiver, exemption or declared skip (`VIEW_DIRS=none`, `CONTRACT_FACTS=none`); publishing outward (pushing a repo you were not asked to push, a public repo, a force-push, a history rewrite, an App Store submission); a genuine product fork where the choice is taste, not correctness.
 - **Do it** — aligning code to a ratified standard or a gate red; anything you have evidence for that is reversible in one commit. The standard already decided; say what you did.
 
-**Work the gate's reds in `make ios-check` stage order, top down. Never ask which one is next.** An escalation covers ONE site: the rest keep going.
+**Your mandate is one objective unless the owner delegates a queue.** It ends delivered (through `/wrap-up`), blocked, or with a decision needed: report it, then stop. "Continue", "do it" and "yes" grant nothing new (the conduct standard, "Mandate and completion").
+
+**Under a queue mandate, work the gate's reds in `make ios-check` stage order, top down. Never ask which one is next.** An escalation covers ONE site: the rest keep going.
 
 **An owner hold is exactly as wide as the owner said.** "Hold off on X" excludes X and nothing else. Skip X, say so in one line, and keep burning down the rest.
 
-**End every turn that worked gate reds with `reds: N (was M)`**, plus the held items by name. A turn that ends on a question while N > 0, outside an ask-class, is the failure this block exists to stop.
+**Under a queue mandate, end every turn that worked gate reds with `reds: N (was M)`**, plus the held items by name. A queue turn that ends on a question while N > 0, outside an ask-class, is the failure this block exists to stop.
 
 When you do ask: **one decision per message**, the evidence that makes it answerable, your recommendation stated as one, and a question answerable in one word. **A recommendation that ends in a menu is not a recommendation.**
 

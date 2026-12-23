@@ -39,7 +39,10 @@ playground.xcworkspace
 # Package.pins
 # Package.resolved
 .build/
-.swiftpm/
+.swiftpm/*
+!.swiftpm/xcode/
+.swiftpm/xcode/*
+!.swiftpm/xcode/xcshareddata/
 
 # CocoaPods
 #
@@ -120,3 +123,6 @@ __pycache__/
 .claude/.*.lock
 .claude/.*.tmp
 .claude/.*.unreadable-*
+
+# Claude Code hook session state (luxarch --emit hooks)
+.claude/.adversarial-rounds.json

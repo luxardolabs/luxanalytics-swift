@@ -20,7 +20,7 @@ How to build, test, check and release the SDK. For contributor expectations, see
 
 | Target | What it does |
 |---|---|
-| `make ios-check` | The gate: docs-check, then luxios's lint, format, architecture and build (with 0 concurrency warnings allowed) stages. Run it before every commit. The library declares no API contract of its own (`CONTRACT_FACTS=none`); luxios refuses that declaration for code that uses `URLSession`, so its contract stage is red until luxios accepts a library's declaration. |
+| `make ios-check` | The gate: docs-check, then luxios's lint, format, architecture, build (with 0 concurrency warnings allowed) and unit-test stages. Run it before every commit. The unit stage runs the `LuxAnalyticsUnit` test plan, which leaves out the suites that need a live server; add any new one to the plan's `skippedTests`. The library declares no API contract of its own (`CONTRACT_FACTS=none`). |
 | `make docs-check` | Compile every ` ```swift ` block in `README.md` and `docs/` against the SDK as an app would, and check every ` ```swift interface ` listing against the compiler's public interface. |
 | `make test` | The test suite on the iOS Simulator (default `iPhone 17 Pro`; set `LUXANALYTICS_TEST_DEST` to change it). |
 | `make integration` | The test suite, plus tests that send real requests to the dev server. |
@@ -40,7 +40,7 @@ Without them `make integration` and the dev-server tests fail; nothing is silent
 
 ## The luxios gate
 
-The SDK follows luxios, the fleet's iOS standard. The pin is `LUXIOS_VERSION` in the `Makefile`, and the luxios checkout defaults to `../luxios` (override with `LUXIOS=`). `make ios-check` stops if that checkout's `VERSION` doesn't match the pin.
+The SDK follows luxios, the fleet's iOS standard. The pin is `LUXIOS_VERSION` in the `Makefile`, and the luxios checkout is the one `git config luxios.path` names, or else `../luxios` (override with `LUXIOS=`). `make ios-check` stops if that checkout's `VERSION` doesn't match the pin.
 
 `scripts/contract_facts.py` states the wire format the server accepts: `EventCreate` for one event and `BatchEventRequest` for several. `swift test` in `ContractTests/` holds the bodies `Wire.body(for:)` builds to it: every key, its type, and that each required field is sent. When the wire format changes on either side, update `scripts/contract_facts.py` in the same change and run `ContractTests`. Editing that file is the contract change.
 

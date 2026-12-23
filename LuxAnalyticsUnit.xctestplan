@@ -1,0 +1,57 @@
+{
+  "configurations": [
+    {
+      "id": "6B1E2C54-7B0D-4B7C-9E2A-3D5B0C1F8A77",
+      "name": "Default",
+      "options": {}
+    }
+  ],
+  "defaultOptions": {
+    "codeCoverage": {
+      "targets": [
+        {
+          "containerPath": "container:",
+          "identifier": "LuxAnalytics",
+          "name": "LuxAnalytics"
+        }
+      ]
+    }
+  },
+  "testTargets": [
+    {
+      "skippedTests": {
+        "suites": [
+          {
+            "name": "DevServerIngestTests"
+          },
+          {
+            "name": "DevServerRejectionTests"
+          },
+          {
+            "name": "GlobalStateTests",
+            "suites": [
+              {
+                "name": "DevServerEndToEndRejectionTests"
+              },
+              {
+                "name": "DevServerEndToEndTests"
+              },
+              {
+                "name": "DevServerOversizedBatchTests"
+              },
+              {
+                "name": "ReleaseHardeningDevServerTests"
+              }
+            ]
+          }
+        ]
+      },
+      "target": {
+        "containerPath": "container:",
+        "identifier": "LuxAnalyticsTests",
+        "name": "LuxAnalyticsTests"
+      }
+    }
+  ],
+  "version": 1
+}
