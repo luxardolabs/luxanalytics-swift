@@ -5,6 +5,25 @@ All notable changes to LuxAnalytics will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## 1.1.2 — 2026-12-23: `is_testflight` is true on TestFlight builds
+
+The `is_testflight` value on every event now means what it says. No public API changes, and nothing to change in an adopting app: update the package to 1.1.2.
+
+### Fixed
+- **`is_testflight` was `false` on TestFlight builds**, and `true` on development and ad hoc builds. It is now `true` for TestFlight installs (and App Review, which runs in the same App Store sandbox), and `false` for App Store, development, ad hoc, enterprise and Simulator builds
+  - **Events already stored keep their old value.** A `true` from 1.1.1 or earlier means a development or ad hoc build; a `false` can be TestFlight or the App Store. Filter by `app_version` before comparing across the upgrade
+  - The new detection hasn't yet been confirmed on a TestFlight install: the Simulator can't produce that result
+
+### Changed
+- **The SDK asks StoreKit which App Store environment the app runs in** (`AppTransaction.shared`), which may contact Apple. `track` can wait up to a second for the answer at the start of a launch; the event's timestamp is taken before the wait. Until StoreKit answers, and when it can't (offline before it has cached an answer, or signed out of the App Store), the value is `false`
+
+### Tests
+- The TestFlight check: each App Store environment with and without a provisioning profile, a slow answer, and no answer
+- `make ios-check` runs the unit tests (luxios 0.17.0), and its contract stage, red in 1.1.1, is settled: luxios accepts that a client library has no API contract of its own
+
+### Release actions
+- LUXANALYTI-77: tell consumers what `is_testflight` now means, that stored events keep their old value, and that the SDK asks StoreKit (written above, under Fixed and Changed). After the release, ship it in a TestFlight build of LuxBox and confirm its events arrive with `is_testflight` = `true`
+
 ## 1.1.1 — 2026-12-03: queued events survive quitting mid-send, first-unlock launches and Keychain failures
 
 Queued events survive an app quitting mid-send, a launch before the device's first unlock, and a failing Keychain; and the queue is no longer rewritten whole on every event. No public API changes, and nothing to change in an adopting app: update the package to 1.1.1.
